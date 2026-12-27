@@ -232,6 +232,42 @@ function requestView() {
   let conversation = p.sources.filter(
     (s) => !s.filename && !s.reply && !s.removed,
   );
+  const fileCount = p.sources.filter(
+    (s) => s.filename && !s.removed && !s.reply,
+  ).length;
+  const reqCount = (p.analysis?.requirements || []).filter(
+    (r) => r.status !== "rejected",
+  ).length;
+  const overviewText = (p.brief || []).find((s) => s.id === "overview")?.text || "";
+  const clippedOverview =
+    overviewText.length > 150 ? overviewText.slice(0, 148).trim() + "…" : overviewText;
+  const statusLabel = p.demo
+    ? "Example demo"
+    : p.dirty && p.analysis
+      ? "Needs re-analysis"
+      : p.analysis
+        ? "Analysed"
+        : "Draft";
+  const overviewGrid =
+    conversation.length || fileCount || p.analysis
+      ? `<div class="ws-summary-grid" aria-label="Project summary">
+          <section class="ws-summary-card">
+            <div class="ws-card-head">${icon("folder-open")}<span>Project overview</span></div>
+            <div class="ws-card-title">${esc(p.title)}</div>
+            <div class="ws-card-meta">${esc(p.analysis?.domain || "Unanalysed project")} · ${esc(statusLabel)}</div>
+            ${clippedOverview ? `<p class="ws-card-copy">${esc(clippedOverview)}</p>` : ""}
+          </section>
+          <section class="ws-summary-card">
+            <div class="ws-card-head">${icon("layers")}<span>Information collected</span></div>
+            <dl class="ws-stats-row">
+              <div><dt>Messages</dt><dd>${conversation.length}</dd></div>
+              <div><dt>Attachments</dt><dd>${fileCount}</dd></div>
+              ${p.analysis ? `<div><dt>Requirements</dt><dd>${reqCount}</dd></div>` : ""}
+              ${(p.hints || []).length ? `<div><dt>Suggestions</dt><dd>${p.hints.length}</dd></div>` : ""}
+            </dl>
+          </section>
+        </div>`
+      : "";
   const analyseHint = live()
     ? "Add message saves notes here. Analyse Project builds the brief and may share this material with Gemini."
     : "Add message saves notes here. Analyse Project builds your structured brief.";
@@ -240,6 +276,7 @@ function requestView() {
       "Project request",
       "Add the original request and any details you already have.",
     ) +
+    overviewGrid +
     (conversation.length
       ? `<section class="thread">${conversation.map((s) => `<article class="message"><div class="bar"><b>${esc(s.kind === "message" ? "You" : s.kind === "suggestion" ? "Assistant question" : s.kind)}${s.hint ? " · " + esc(s.hint) : ""}</b><small>${when(s.at)}</small></div><div class="preserve">${esc(s.text)}</div></article>`).join("")}</section>`
       : `<div class="intro"><div class="spark">${icon("sparkles")}</div><div><h2>What are you building?</h2><p>Start with a rough idea — you can fill in gaps later.</p></div></div>`) +
@@ -418,9 +455,22 @@ function requirement(r, actions = true) {
 }
 function reviewView() {
   const a = p.analysis;
+  const activeReqs = (a.requirements || []).filter((r) => r.status !== "rejected");
+  const confirmedCount = activeReqs.filter((r) => r.status === "confirmed").length;
+  const attentionItems = activeReqs.filter((r) =>
+    ["unclear", "missing", "conflicting"].includes(r.status),
+  );
+  const conflictCount = activeReqs.filter((r) => r.status === "conflicting").length;
   const filterKeys = Object.keys(labels).filter(
     (key) => key !== "rejected" || a.requirements.some((v) => v.status === key),
   );
+  const overviewStrip = activeReqs.length
+    ? `<div class="ws-summary-strip" aria-label="Requirement overview">
+        <div class="ws-strip-item">${icon("list-checks")}<span><b>${activeReqs.length}</b> active requirement${activeReqs.length === 1 ? "" : "s"}</span></div>
+        <div class="ws-strip-item">${icon("circle-check")}<span><b>${confirmedCount}</b> confirmed</span></div>
+        <div class="ws-strip-item">${icon("circle-alert")}<span><b>${attentionItems.length}</b> needing attention${conflictCount ? ` (${conflictCount} conflict${conflictCount === 1 ? "" : "s"})` : ""}</span></div>
+      </div>`
+    : "";
   return (
     heading(
       "Requirement review",
@@ -434,6 +484,7 @@ function reviewView() {
         return `<button type="button" class="chip filter-chip${isSel ? " selected " + k : ""}" data-act="filter" data-id="${esc(k)}" aria-pressed="${isSel}">${icon(symbols[k])}<span class="chip-label">${esc(labels[k])}</span><span class="chip-count">${count}</span></button>`;
       })
       .join("")}</div>` +
+    overviewStrip +
     (a.requirements
       .filter((r) => r.status === filter)
       .map((r) => requirement(r))
@@ -567,6 +618,44 @@ function graphView() {
   const graphToolBtns = listMode
     ? ""
     : `<div class="graph-tool-btns">${tool("zoom-in", "plus", "Zoom in")}${tool("zoom-out", "minus", "Zoom out")}${tool("fit", "maximize", "Fit graph")}${fsBtn}</div>`;
+  const verifiedCount = allEdges.filter((e) => e.status === "confirmed").length;
+  const depEdges = allEdges.filter((e) => e.type === "dependency" || e.type === "impact").slice(0, 3);
+  const conflictReqs = (p.analysis?.requirements || []).filter((r) => r.status === "conflicting");
+  const relSummaryGrid = `<div class="ws-summary-grid cols-3" aria-label="Relationship summary">
+    <section class="ws-summary-card">
+      <div class="ws-card-head">${icon("git-fork")}<span>Connection types</span></div>
+      <dl class="ws-stats-row">
+        <div><dt>Verified</dt><dd>${verifiedCount}</dd></div>
+        <div><dt>Inferred</dt><dd>${inferredCount}</dd></div>
+        <div><dt>Conflicts</dt><dd>${conflictCount}</dd></div>
+      </dl>
+    </section>
+    <section class="ws-summary-card">
+      <div class="ws-card-head">${icon("arrow-right-left")}<span>Dependency highlights</span></div>
+      ${
+        depEdges.length
+          ? `<ul class="ws-card-list">${depEdges
+              .map((e) => {
+                const sTitle = item(allNodes, e.source)?.title || e.source;
+                const tTitle = item(allNodes, e.target)?.title || e.target;
+                return `<li>${esc(sTitle)} <span class="ws-list-sep">→</span> ${esc(tTitle)}</li>`;
+              })
+              .join("")}</ul>`
+          : `<p class="ws-card-copy">No dependency connections identified yet.</p>`
+      }
+    </section>
+    <section class="ws-summary-card">
+      <div class="ws-card-head">${icon("triangle-alert")}<span>Potential conflicts</span></div>
+      ${
+        conflictReqs.length
+          ? `<ul class="ws-card-list">${conflictReqs
+              .slice(0, 3)
+              .map((r) => `<li>${esc(r.title)}</li>`)
+              .join("")}</ul>`
+          : `<p class="ws-card-copy">No conflicting items identified.</p>`
+      }
+    </section>
+  </div>`;
   return (
     heading(
       "Relationships",
@@ -574,7 +663,8 @@ function graphView() {
       `<button type="button" class="action tiny graph-view-toggle" data-act="toggle-list" aria-pressed="${listMode}">${icon(listMode ? "workflow" : "list")}${listMode ? "Graph view" : "List view"}</button>`,
     ) +
     `<div class="panel graph-panel${isFs ? " graph-fullscreen" : ""}">${focusBar}${countsBar}<div class="actions graph-tools"><input id="find-node" type="search" aria-label="Search nodes" placeholder="Search nodes"><select id="edge-filter" aria-label="Relationship type">${["all", "dependency", "impact", "shared", "conflict", "delivery"].map((k) => '<option value="' + k + '">' + (k === "all" ? "All relationships" : EDGE_LABELS[k] || k) + "</option>").join("")}</select>${layoutSelect}${graphToolBtns}</div>${legendBar}
- <div id="map"></div><div id="map-detail"></div></div>`
+ <div id="map"></div><div id="map-detail"></div></div>` +
+    relSummaryGrid
   );
 }
 function openEdgeModal(edge) {
@@ -740,6 +830,11 @@ function graph() {
     };
   }
 
+  const graphReducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const graphTransitionDur = graphReducedMotion ? "0ms" : "200ms";
+
   cy = cytoscape({
     container: host,
     minZoom: 0.3,
@@ -799,7 +894,8 @@ function graph() {
           padding: 12,
           "overlay-padding": 6,
           "transition-property": "opacity, border-width, border-color",
-          "transition-duration": "120ms",
+          "transition-duration": graphTransitionDur,
+          "transition-timing-function": "ease-in-out",
         },
       },
       {
@@ -832,8 +928,9 @@ function graph() {
           "edge-distances": "node-position",
           "source-distance-from-node": 2,
           "target-distance-from-node": 3,
-          "transition-property": "opacity, width, text-opacity",
-          "transition-duration": "120ms",
+          "transition-property": "opacity, width, text-opacity, text-background-opacity",
+          "transition-duration": graphTransitionDur,
+          "transition-timing-function": "ease-in-out",
         },
       },
       {
@@ -1023,12 +1120,41 @@ function clarifyView() {
   const qErrors = typeof questionErrors !== "undefined" ? questionErrors : {};
   const hiddenSet = typeof hiddenReviewProposals !== "undefined" ? hiddenReviewProposals : new Set();
   const submittedReplies = p.sources.filter((s) => s.reply && s.submitted);
+  const answeredCount = questions.filter((q) => q.status === "answered" || q.status === "manually_closed").length;
+  const openCount = questions.length - answeredCount;
+  const highPriorityOpen = questions.filter(
+    (q) =>
+      String(q.priority || "").toLowerCase() === "high" &&
+      q.status !== "answered" &&
+      q.status !== "manually_closed",
+  );
+  const clarifySummary =
+    questions.length || submittedReplies.length
+      ? `<div class="ws-summary-grid" aria-label="Clarification overview">
+          <section class="ws-summary-card">
+            <div class="ws-card-head">${icon("messages-square")}<span>Clarification overview</span></div>
+            <dl class="ws-stats-row">
+              <div><dt>Total</dt><dd>${questions.length}</dd></div>
+              <div><dt>Answered</dt><dd>${answeredCount}</dd></div>
+              <div><dt>Unanswered</dt><dd>${openCount}</dd></div>
+            </dl>
+          </section>
+          <section class="ws-summary-card">
+            <div class="ws-card-head">${icon("circle-alert")}<span>Priority &amp; replies</span></div>
+            <dl class="ws-stats-row">
+              <div><dt>High priority open</dt><dd>${highPriorityOpen.length}</dd></div>
+              <div><dt>Client replies</dt><dd>${submittedReplies.length}</dd></div>
+            </dl>
+          </section>
+        </div>`
+      : "";
   return (
     heading(
       "Client clarification",
       "Review the client’s reply before applying any changes.",
       button("copy-questions", "Copy all", "copy"),
     ) +
+    clarifySummary +
     `<section class="panel clarify-reply-panel"><div class="bar clarify-reply-head"><h3>Client reply</h3><small>Changes are proposed for review before updating the brief</small></div>${composer(true)}</section>
  <div id="proposals">${changes.map((c) => renderProposalCard(c, false)).join("")}</div>
  <details class="panel original-replies"><summary>Original replies <small class="reply-count">${submittedReplies.length}</small></summary><div class="original-replies-list">${
@@ -1182,12 +1308,40 @@ function briefView(preview = false, snapshot = null) {
     unsyncedSections.length > 0 ||
     (p.analysis?.requirements || []).some((r) => ["conflicting", "missing", "unclear"].includes(r.status)) ||
     (p.changes || []).some((c) => c.decision === "pending");
+  const activeDeliverables = (p.deliverables || []).filter(isDeliverableActive);
+  const doneDeliverables = activeDeliverables.filter((d) => d.done).length;
+  const noteSectionsCount = (p.brief || []).filter((s) => s.supporting).length;
+  const briefStatusLabel = unsyncedSections.length
+    ? "Draft — updates pending"
+    : hasDraftIssues
+      ? "Draft — open details remain"
+      : (p.brief || []).length
+        ? "All sections synchronized"
+        : "Not generated yet";
+  const briefSummary = preview
+    ? ""
+    : `<div class="ws-summary-grid" aria-label="Brief overview">
+        <section class="ws-summary-card">
+          <div class="ws-card-head">${icon("file-text")}<span>Brief overview</span></div>
+          <div class="ws-card-title">${esc(p.title)}</div>
+          <div class="ws-card-meta">${p.analysis?.domain ? esc(p.analysis.domain) + " · " : ""}${esc(briefStatusLabel)}</div>
+        </section>
+        <section class="ws-summary-card">
+          <div class="ws-card-head">${icon("list-checks")}<span>Completion summary</span></div>
+          <dl class="ws-stats-row">
+            <div><dt>Checklist</dt><dd>${doneDeliverables}/${activeDeliverables.length}</dd></div>
+            <div><dt>Notes sections</dt><dd>${noteSectionsCount}</dd></div>
+            <div><dt>Pending edits</dt><dd>${unsyncedSections.length}</dd></div>
+          </dl>
+        </section>
+      </div>`;
   const toolbar = preview
     ? ""
     : heading(
         "Final brief",
         "Edit any section directly. Draft edits save automatically and stay separate from committed scope until synchronized.",
       ) +
+      briefSummary +
       '<div class="brief-switch" role="group" aria-label="Final brief views">' +
       [
         ["proposal", "Proposal", "file-text"],

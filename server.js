@@ -125,6 +125,18 @@ function parseCookieValues(cookieHeader, name) {
 }
 
 // Session & CSRF middleware
+function isCrossOriginReferer(req) {
+  const ref = String(req.headers.referer || "");
+  if (!ref) return false;
+  try {
+    const refHost = new URL(ref).host.toLowerCase();
+    const reqHost = String(req.get("host") || "").toLowerCase();
+    return Boolean(refHost && reqHost && refHost !== reqHost);
+  } catch {
+    return false;
+  }
+}
+
 app.use((req, res, next) => {
   const candidates = parseCookieValues(req.headers.cookie, COOKIE_NAME);
   if (req.cookies[COOKIE_NAME] && !candidates.includes(req.cookies[COOKIE_NAME])) {
@@ -134,20 +146,29 @@ app.use((req, res, next) => {
   const { id, session, isNew } = getOrCreateSession(matchedId);
   req.briefSession = session;
   res.locals.csrf = session.csrf;
-  if (isNew) {
-    const fwdProto = String(req.headers["x-forwarded-proto"] || "")
-      .split(",")[0]
-      .trim()
-      .toLowerCase();
-    const isHttps = req.secure || fwdProto === "https";
-    const fetchDest = String(req.headers["sec-fetch-dest"] || "").toLowerCase();
-    const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
-    const isCrossSiteFrame =
-      isHttps &&
-      (fetchDest === "iframe" ||
-        fetchDest === "frame" ||
-        fetchSite === "cross-site" ||
-        req.get("X-BR-Frame") === "1");
+
+  const fwdProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const isHttps = req.secure || fwdProto === "https";
+  const fetchDest = String(req.headers["sec-fetch-dest"] || "").toLowerCase();
+  const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  const isCrossSiteFrame =
+    isHttps &&
+    (fetchDest === "iframe" ||
+      fetchDest === "frame" ||
+      fetchSite === "cross-site" ||
+      req.get("X-BR-Frame") === "1" ||
+      isCrossOriginReferer(req));
+  const isPageGet =
+    req.method === "GET" &&
+    !req.path.startsWith("/api/") &&
+    !req.path.startsWith("/assets/") &&
+    !req.path.startsWith("/static/");
+
+  // Issue new cookies, upgrade SameSite attributes inside HTTPS iframes, and slide expiry on page loads.
+  if (isNew || isPageGet || (isCrossSiteFrame && req.get("X-BR-Frame") === "1")) {
     res.cookie(COOKIE_NAME, id, {
       httpOnly: true,
       sameSite: isCrossSiteFrame ? "none" : "lax",

@@ -133,3 +133,108 @@ async function api(path, method = "GET", body, rev, retried = false) {
   return value;
 }
 icons();
+window.addEventListener("pageshow", (evt) => {
+  if (!evt?.persisted) return;
+  requestApi("settings/status", {
+    method: "GET",
+    headers: clientHeaders(),
+    credentials: "same-origin",
+  })
+    .then((res) => syncCsrfFromResponse(res))
+    .catch(() => {
+      /* ignore background sync errors while offline */
+    });
+});
+(function initSmoothDetails() {
+  const rm =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : { matches: false };
+  const active = new WeakMap();
+  const clearInline = (details) => {
+    details.style.height = "";
+    details.style.overflow = "";
+    details.style.willChange = "";
+    details.classList.remove("br-details-closing");
+  };
+  document.addEventListener("click", (e) => {
+    if (rm.matches) return;
+    const summary = e.target.closest?.("summary");
+    if (!summary) return;
+    if (e.target.closest("a, button, input, select, textarea")) return;
+    const details = summary.parentElement;
+    if (!details || details.tagName !== "DETAILS") return;
+    if (typeof details.animate !== "function") return;
+    e.preventDefault();
+    const prev = active.get(details);
+    if (prev) {
+      prev.onfinish = null;
+      prev.oncancel = null;
+      prev.cancel();
+      active.delete(details);
+    }
+    const isClosing = details.open && !details.classList.contains("br-details-closing");
+    const cs = getComputedStyle(details);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const startHeight = details.offsetHeight;
+    details.style.overflow = "hidden";
+    details.style.willChange = "height";
+    if (isClosing) {
+      details.classList.add("br-details-closing");
+      const endHeight = summary.offsetHeight + padY;
+      const bodyEls = Array.from(details.children).filter((el) => el !== summary);
+      bodyEls.forEach((el) => {
+        el.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 150,
+          easing: "ease-out",
+          fill: "none",
+        });
+      });
+      const anim = details.animate(
+        [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+        { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+      active.set(details, anim);
+      anim.onfinish = () => {
+        details.open = false;
+        clearInline(details);
+        active.delete(details);
+      };
+      anim.oncancel = () => {
+        clearInline(details);
+      };
+    } else {
+      const wasOpen = details.open;
+      details.open = true;
+      details.classList.remove("br-details-closing");
+      const endHeight = details.scrollHeight;
+      const fromHeight = wasOpen ? startHeight : summary.offsetHeight + padY;
+      if (endHeight <= fromHeight + 1) {
+        clearInline(details);
+        return;
+      }
+      const bodyEls = Array.from(details.children).filter((el) => el !== summary);
+      bodyEls.forEach((el) => {
+        el.animate(
+          [
+            { opacity: 0, transform: "translate3d(0, -4px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "none" },
+        );
+      });
+      const anim = details.animate(
+        [{ height: `${fromHeight}px` }, { height: `${endHeight}px` }],
+        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+      active.set(details, anim);
+      anim.onfinish = () => {
+        clearInline(details);
+        active.delete(details);
+      };
+      anim.oncancel = () => {
+        clearInline(details);
+      };
+    }
+  });
+})();

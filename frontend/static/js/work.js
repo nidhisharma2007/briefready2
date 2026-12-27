@@ -28,7 +28,18 @@ let p,
   hiddenReviewProposals = new Set(),
   recorder,
   busy = false,
-  modalSubmit;
+  modalSubmit,
+  lastRenderedProjectId = "",
+  lastRenderedTab = "",
+  lastRenderedBriefPane = "",
+  lastRenderedFilter = "",
+  lastProgressValue = null,
+  lastProgressProjectId = "",
+  progressRaf = 0;
+const wsReducedMotion =
+  typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : { matches: false };
 const dialog = $("#dialog"),
   content = $("#content"),
   live = () => statusInfo.configured.length && statusInfo.mode === "gemini" && !p.demo;
@@ -201,6 +212,23 @@ function saved(text = "Saved") {
     icon(text === "Saved" ? "circle-check" : "cloud") + " " + esc(text);
   icons();
 }
+let statusRefreshPromise = null;
+function refreshStatusInBackground() {
+  if (statusRefreshPromise) return statusRefreshPromise;
+  statusRefreshPromise = api("settings/models")
+    .then((next) => {
+      if (next && typeof next === "object") {
+        statusInfo = next;
+        mode();
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      statusRefreshPromise = null;
+    });
+  return statusRefreshPromise;
+}
+
 function mode() {
   const isLive = Boolean(statusInfo.configured.length && statusInfo.mode === "gemini" && !p.demo);
   const provEl = $("#provider");
@@ -240,11 +268,53 @@ function notifyChange(res, fallbackMsg = "Updated") {
     notify(fallbackMsg);
   }
 }
+function triggerClassAnimation(el, className) {
+  if (!el || wsReducedMotion.matches) return;
+  el.classList.remove(className);
+  void el.offsetWidth;
+  el.classList.add(className);
+}
+function animateReadinessProgress() {
+  const bar = $("#insights progress");
+  if (!bar) return;
+  const target = Number(bar.getAttribute("value")) || 0;
+  if (progressRaf) {
+    cancelAnimationFrame(progressRaf);
+    progressRaf = 0;
+  }
+  const sameProject = lastProgressProjectId === p.id;
+  const from = sameProject && lastProgressValue !== null ? lastProgressValue : target;
+  lastProgressProjectId = p.id;
+  lastProgressValue = target;
+  if (wsReducedMotion.matches || from === target) {
+    bar.value = target;
+    return;
+  }
+  const start = performance.now();
+  const duration = 380;
+  bar.value = from;
+  const tick = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    bar.value = from + (target - from) * eased;
+    if (t < 1 && bar.isConnected) {
+      progressRaf = requestAnimationFrame(tick);
+    } else {
+      bar.value = target;
+      progressRaf = 0;
+    }
+  };
+  progressRaf = requestAnimationFrame(tick);
+}
 function render() {
   if (cy) {
     cy.destroy();
     cy = null;
   }
+  const projectChanged = lastRenderedProjectId !== p.id;
+  const tabChanged = lastRenderedTab !== tab;
+  const paneChanged = tab === "brief" && lastRenderedBriefPane !== briefPane;
+  const filterChanged = tab === "review" && !tabChanged && !projectChanged && lastRenderedFilter !== filter;
   allEvidence = [];
   $("#name").textContent = p.title;
   mode();
@@ -261,6 +331,22 @@ function render() {
           brief: briefView,
         }[tab]();
   renderInsights();
+  animateReadinessProgress();
+  if (projectChanged || tabChanged || paneChanged) {
+    triggerClassAnimation(content, "br-view-enter");
+    if (projectChanged || tabChanged) {
+      triggerClassAnimation($("#insights"), "br-fade-enter");
+    }
+  } else if (filterChanged && !wsReducedMotion.matches) {
+    // content.innerHTML was just replaced, so adding the class starts the animation without forced reflows.
+    for (const card of $$(".req, .empty", content)) {
+      card.classList.add("br-list-enter");
+    }
+  }
+  lastRenderedProjectId = p.id;
+  lastRenderedTab = tab;
+  lastRenderedBriefPane = briefPane;
+  lastRenderedFilter = filter;
   if (tab === "relationships" && p.analysis) {
     graph();
     $("#edge-filter").onchange = () => {
@@ -506,6 +592,15 @@ async function mutate(path, body = {}, method = "POST", redraw = true) {
   }
   p = result;
   if (redraw) render();
+  if (redraw && !wsReducedMotion.matches) {
+    const qMatch = path.match(/^\/questions\/([^/]+)/);
+    if (qMatch) {
+      triggerClassAnimation(content.querySelector(`[data-qid="${CSS.escape(qMatch[1])}"]`), "br-status-changed");
+    } else if (/^\/(requirements|conflicts|changes)\//.test(path)) {
+      const selCard = content.querySelector(".filters .filter-chip.selected");
+      triggerClassAnimation(selCard, "br-status-changed");
+    }
+  }
   if (result?.last_change?.history_id && !path.includes("/undo") && !path.includes("/redo")) {
     notifyChange(result);
   }
@@ -691,12 +786,19 @@ function settings() {
  ${button("demo", "Open a separate demo", "play")}`,
   );
 }
-async function assistant() {
-  let suggestions = [];
-  try {
-    suggestions = (await api(projectPath() + "/assistant/suggestions")).prompts || [];
-  } catch {
-    suggestions = ["Summarize this project", "What information is missing?"];
+let cachedSuggestionsKey = "";
+let cachedSuggestions = [];
+async function assistant(reuseSuggestions = false) {
+  let suggestions = cachedSuggestions;
+  const sKey = `${p?.id || ""}:${p?.analysis?.requirements?.length || 0}:${(p?.questions || []).length}:${(p?.deliverables || []).length}`;
+  if (!reuseSuggestions || cachedSuggestionsKey !== sKey) {
+    try {
+      suggestions = (await api(projectPath() + "/assistant/suggestions")).prompts || [];
+      cachedSuggestionsKey = sKey;
+      cachedSuggestions = suggestions;
+    } catch {
+      suggestions = ["Summarize this project", "What information is missing?"];
+    }
   }
   const historyHtml = (p.assistant || [])
     .map((row) => {
@@ -736,12 +838,9 @@ async function assistant() {
       activity("Working…");
       const wasLive = live();
       await mutate("/assistant", { text: values.text, tab }, "POST", false);
-      if (wasLive) {
-        statusInfo = await api("settings/models");
-        mode();
-      }
+      if (wasLive) refreshStatusInBackground();
       drafts.assistant = "";
-      await assistant();
+      await assistant(true);
       return true;
     },
     true,
@@ -1345,7 +1444,7 @@ async function action(act, id) {
       const wasLive = live();
       const res = await mutate("/analyse", {}, "POST", false);
       if (!res) break;
-      if (wasLive) statusInfo = await api("settings/models");
+      if (wasLive) refreshStatusInBackground();
       filter = p.analysis?.requirements?.some((r) => r.status === "confirmed")
         ? "confirmed"
         : p.analysis?.requirements?.[0]?.status || "confirmed";
@@ -1694,7 +1793,7 @@ async function action(act, id) {
         }
         throw err;
       }
-      if (wasLive) statusInfo = await api("settings/models");
+      if (wasLive) refreshStatusInBackground();
       if (drafts.reply === text) drafts.reply = "";
       render();
       $("#proposals")?.scrollIntoView({ block: "start" });
@@ -1708,8 +1807,10 @@ async function action(act, id) {
       }
       dialog.close();
       activity("Reviewing reply…");
+      const wasLive = live();
       const res = await api(projectPath() + "/questions/" + id + "/answer", "POST", { text });
       p = res;
+      if (wasLive) refreshStatusInBackground();
       if (drafts.reply === text) drafts.reply = "";
       render();
       notify(res.answer_result?.proposal_created ? "Proposal created for selected question" : res.answer_result?.follow_up || "Response recorded");
@@ -1768,7 +1869,7 @@ async function action(act, id) {
         await mutate("/clarifications", { text: text.trim(), question_id: id }, "POST", false);
         delete drafts["q_" + id];
         delete questionErrors[id];
-        if (wasLive) statusInfo = await api("settings/models");
+        if (wasLive) refreshStatusInBackground();
         openQuestionEditorId = "";
         render();
         window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
@@ -1880,10 +1981,7 @@ async function action(act, id) {
       activity("Updating question…");
       const wasLive = live();
       await change("/questions/" + id, { action: act });
-      if (wasLive) {
-        statusInfo = await api("settings/models");
-        mode();
-      }
+      if (wasLive) refreshStatusInBackground();
       break;
     }
     case "brief-pane":
@@ -1928,7 +2026,9 @@ async function action(act, id) {
       const rewritePid = p.id;
       const rewriteEpoch = activeRequestEpoch;
       if (act === "rewrite") {
+        const wasLive = live();
         const res = await api(projectPath() + "/brief/rewrite", "POST", { id });
+        if (wasLive) refreshStatusInBackground();
         if (rewriteEpoch !== activeRequestEpoch || p?.id !== rewritePid) break;
         if (res.review_required && res.candidate) {
           modal(

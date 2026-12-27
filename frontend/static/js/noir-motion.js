@@ -3,52 +3,283 @@
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)")
       : { matches: false, addEventListener() {}, removeEventListener() {} };
+  const onMediaChange = (mq, fn) => {
+    if (typeof mq.addEventListener === "function") mq.addEventListener("change", fn);
+    else if (typeof mq.addListener === "function") mq.addListener(fn);
+  };
+  const offMediaChange = (mq, fn) => {
+    if (typeof mq.removeEventListener === "function") mq.removeEventListener("change", fn);
+    else if (typeof mq.removeListener === "function") mq.removeListener(fn);
+  };
   const saveData = Boolean(
     typeof navigator !== "undefined" &&
       navigator.connection &&
       navigator.connection.saveData,
   );
 
-  // One-time subtle non-blocking section reveal (never blanks sections or hides hero text)
-  const revealTargets = Array.from(
-    document.querySelectorAll(
-      "#capabilities article, #categories .gallery a, #faq > details",
-    ),
-  );
+  // Reference-inspired progressive scroll reveals with natural staggered card/list waves
+  const revealItems = [];
+  const registerReveal = (el, opts = {}) => {
+    if (!el) return;
+    if (opts.kind === "card") el.classList.add("br-reveal-card");
+    if (opts.kind === "fade") el.classList.add("br-reveal-fade");
+    revealItems.push({ el, delay: opts.delay || 0 });
+  };
+  const registerGroup = (selector, opts = {}) => {
+    const els = Array.from(document.querySelectorAll(selector));
+    const step = opts.step ?? 70;
+    const cap = opts.cap ?? 420;
+    els.forEach((el, i) => {
+      registerReveal(el, {
+        kind: opts.kind || "card",
+        delay: Math.min((opts.base || 0) + i * step, cap),
+      });
+    });
+  };
+
+  registerGroup(".workflow-notes li", { kind: "card", base: 40, step: 65, cap: 340 });
+  registerReveal(document.querySelector(".caption > a"), { kind: "fade", delay: 140 });
+  registerReveal(document.querySelector("#capabilities .section-label"), { delay: 0 });
+  registerReveal(document.querySelector("#capabilities > h2"), { delay: 80 });
+  registerGroup("#capabilities article", { kind: "card", base: 60, step: 75, cap: 435 });
+
+  registerReveal(document.querySelector("#tools .section-label"), { delay: 0 });
+  registerReveal(document.querySelector("#tools h2"), { delay: 70 });
+  registerReveal(document.querySelector("#tools .section-sub"), { kind: "fade", delay: 130 });
+  registerGroup("#tools .br-tool-card", { kind: "card", base: 50, step: 65, cap: 390 });
+
+  registerReveal(document.querySelector("#categories .section-label"), { delay: 0 });
+  registerReveal(document.querySelector("#categories h2"), { delay: 75 });
+  registerReveal(document.querySelector("#categories .section-sub"), { kind: "fade", delay: 140 });
+  registerGroup("#categories .gallery a", { kind: "card", base: 40, step: 38, cap: 460 });
+
+  registerReveal(document.querySelector("#faq > .section-label"), { delay: 0 });
+  registerReveal(document.querySelector("#faq > h2"), { delay: 75 });
+  registerReveal(document.querySelector("#faq > .mt-5"), { kind: "fade", delay: 150 });
+  registerGroup("#faq > details", { kind: "fade", base: 50, step: 65, cap: 375 });
+  registerReveal(document.querySelector("footer"), { kind: "fade", delay: 0 });
+
+  const delayByEl = new WeakMap();
+  revealItems.forEach(({ el, delay }) => delayByEl.set(el, delay));
 
   const revealAll = () => {
-    revealTargets.forEach((el) => {
-      el.classList.remove("br-noir-reveal");
+    revealItems.forEach(({ el }) => {
+      el.classList.remove("br-noir-reveal", "br-reveal-card", "br-reveal-fade");
       el.classList.add("is-visible");
       el.style.transitionDelay = "";
+      el.style.willChange = "";
     });
   };
 
   let revealObserver = null;
+  let spyObserver = null;
+  let scrollHandler = null;
+  let scrollRaf = 0;
+  let lastDepthY = -1;
+  let lastProgress = -1;
+  let progressEl = null;
+  const revealTimers = new Set();
+
+  const clearScrollDepth = () => {
+    lastDepthY = -1;
+    lastProgress = -1;
+    const arcs = document.querySelector(".br-noir-art-arcs");
+    const glow = document.querySelector(".br-noir-art-glow");
+    if (arcs) arcs.style.transform = "";
+    if (glow) glow.style.transform = "";
+    if (progressEl) {
+      progressEl.style.transform = "scaleX(0)";
+    }
+  };
+
+  const cleanupScrollEffects = () => {
+    if (revealObserver) {
+      revealObserver.disconnect();
+      revealObserver = null;
+    }
+    if (spyObserver) {
+      spyObserver.disconnect();
+      spyObserver = null;
+    }
+    if (scrollHandler) {
+      window.removeEventListener("scroll", scrollHandler);
+      scrollHandler = null;
+    }
+    if (scrollRaf) {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+    }
+    for (const id of revealTimers) clearTimeout(id);
+    revealTimers.clear();
+    clearScrollDepth();
+  };
+
   if (reducedMotion.matches || typeof IntersectionObserver !== "function") {
     revealAll();
   } else {
     try {
-      revealTargets.forEach((el) => el.classList.add("br-noir-reveal"));
+      // Only hide elements that are below the fold on initial paint so above-the-fold stays crisp
+      const vh = window.innerHeight || 900;
+      revealItems.forEach(({ el }) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.top < vh * 0.96 && rect.bottom > 0) {
+          el.classList.add("is-visible");
+        } else {
+          el.classList.add("br-noir-reveal");
+        }
+      });
       revealObserver = new IntersectionObserver(
         (entries, observer) => {
-          let idx = 0;
           for (const entry of entries) {
             if (!entry.isIntersecting) continue;
             const el = entry.target;
-            el.style.transitionDelay = `${Math.min(idx * 35, 140)}ms`;
-            idx += 1;
+            const delay = delayByEl.get(el) || 0;
+            if (delay) el.style.transitionDelay = `${delay}ms`;
             el.classList.add("is-visible");
+            const finalize = () => {
+              el.style.transitionDelay = "";
+              el.classList.remove("br-noir-reveal", "br-reveal-card", "br-reveal-fade");
+              el.removeEventListener("transitionend", onEnd);
+            };
+            const onEnd = (evt) => {
+              if (evt.target !== el || evt.propertyName !== "opacity") return;
+              clearTimeout(tid);
+              revealTimers.delete(tid);
+              finalize();
+            };
+            const tid = setTimeout(() => {
+              revealTimers.delete(tid);
+              finalize();
+            }, delay + 720);
+            revealTimers.add(tid);
+            el.addEventListener("transitionend", onEnd);
             observer.unobserve(el);
           }
         },
-        { threshold: 0.04, rootMargin: "0px 0px -8px 0px" },
+        { threshold: 0.06, rootMargin: "0px 0px -28px 0px" },
       );
-      revealTargets.forEach((el) => revealObserver.observe(el));
+      revealItems.forEach(({ el }) => {
+        if (el.classList.contains("br-noir-reveal")) {
+          revealObserver.observe(el);
+        } else {
+          el.classList.remove("br-reveal-card", "br-reveal-fade");
+        }
+      });
     } catch {
       revealAll();
       revealObserver = null;
     }
+
+    // Active section scroll-spy highlight on topnav links and right-side chapter dots
+    try {
+      const navLinks = Array.from(document.querySelectorAll('.topnav nav a[href^="#"]'));
+      const dotLinks = Array.from(document.querySelectorAll(".br-chapter-dots a[data-chapter]"));
+      const linkMap = new Map(navLinks.map((a) => [a.getAttribute("href").slice(1), a]));
+      const sectionIds = ["how", "capabilities", "tools", "categories", "faq"];
+      const sections = sectionIds.map((id) => document.getElementById(id)).filter(Boolean);
+      const setActive = (id) => {
+        navLinks.forEach((a) => a.classList.toggle("is-active", a === linkMap.get(id)));
+        const dotId = id || "top";
+        dotLinks.forEach((a) => a.classList.toggle("is-active", a.dataset.chapter === dotId));
+      };
+      if (sections.length && (navLinks.length || dotLinks.length)) {
+        spyObserver = new IntersectionObserver(
+          (entries) => {
+            const visible = entries
+              .filter((e) => e.isIntersecting)
+              .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+            if (visible[0]) {
+              setActive(visible[0].target.id);
+            } else if ((window.scrollY || 0) < 180) {
+              setActive("");
+            }
+          },
+          { threshold: [0.15, 0.4], rootMargin: "-15% 0px -45% 0px" },
+        );
+        sections.forEach((s) => spyObserver.observe(s));
+      }
+    } catch {
+      spyObserver = null;
+    }
+
+    // Subtle pointer-following spotlight on capability & shared tool cards (hover devices only)
+    const canHover =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (canHover) {
+      const spotlightCleanups = [];
+      document.querySelectorAll(".br-spotlight-card").forEach((card) => {
+        let raf = 0;
+        let lastEvt = null;
+        const paint = () => {
+          raf = 0;
+          if (!lastEvt) return;
+          const r = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${(lastEvt.clientX - r.left).toFixed(0)}px`);
+          card.style.setProperty("--my", `${(lastEvt.clientY - r.top).toFixed(0)}px`);
+        };
+        const onMove = (evt) => {
+          lastEvt = evt;
+          if (!raf) raf = requestAnimationFrame(paint);
+        };
+        card.addEventListener("pointermove", onMove, { passive: true });
+        spotlightCleanups.push(() => {
+          if (raf) cancelAnimationFrame(raf);
+          card.removeEventListener("pointermove", onMove);
+        });
+      });
+      window.addEventListener(
+        "pagehide",
+        () => spotlightCleanups.forEach((fn) => fn()),
+        { once: true },
+      );
+    }
+
+    // Subtle GPU-composited scroll progress hairline & hero ambient depth (zero layout shift)
+    progressEl = document.querySelector(".br-scroll-progress");
+    if (!progressEl) {
+      progressEl = document.createElement("div");
+      progressEl.className = "br-scroll-progress";
+      progressEl.setAttribute("aria-hidden", "true");
+      document.body.prepend(progressEl);
+    }
+    const arcsEl = document.querySelector(".br-noir-art-arcs");
+    const glowEl = document.querySelector(".br-noir-art-glow");
+    const applyDepth = () => {
+      scrollRaf = 0;
+      if (reducedMotion.matches) {
+        clearScrollDepth();
+        return;
+      }
+      const rawY = Math.max(window.scrollY || window.pageYOffset || 0, 0);
+      const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+      const pct = Math.min(1, rawY / maxScroll);
+      if (progressEl && Math.abs(pct - lastProgress) > 0.001) {
+        lastProgress = pct;
+        progressEl.style.transform = `scaleX(${pct.toFixed(4)})`;
+      }
+      const y = Math.min(rawY, 700);
+      if (y !== lastDepthY) {
+        lastDepthY = y;
+        if (arcsEl) {
+          arcsEl.style.transform = `translate3d(0, ${(y * 0.036).toFixed(1)}px, 0)`;
+        }
+        if (glowEl) {
+          glowEl.style.transform = `translate3d(0, ${(y * -0.022).toFixed(1)}px, 0)`;
+        }
+      }
+    };
+    scrollHandler = () => {
+      if (!scrollRaf) scrollRaf = requestAnimationFrame(applyDepth);
+    };
+    window.addEventListener("scroll", scrollHandler, { passive: true });
+    window.addEventListener("pageshow", () => {
+      lastDepthY = -1;
+      lastProgress = -1;
+      applyDepth();
+    });
+    window.addEventListener("pagehide", cleanupScrollEffects, { once: true });
+    applyDepth();
   }
 
   // Hero 3D transparent animation controller:
@@ -216,19 +447,14 @@
     const onRMChange = (evt) => {
       if (evt.matches) {
         revealAll();
-        if (revealObserver) {
-          revealObserver.disconnect();
-          revealObserver = null;
-        }
+        cleanupScrollEffects();
         hideAnimatedWebP();
         setStaticFloat(false);
       } else {
         enterWebPOrStaticFallback();
       }
     };
-    if (typeof reducedMotion.addEventListener === "function") {
-      reducedMotion.addEventListener("change", onRMChange);
-    }
+    onMediaChange(reducedMotion, onRMChange);
     return;
   }
 
@@ -399,10 +625,7 @@
   const onReducedMotionChange = (evt) => {
     if (evt.matches) {
       revealAll();
-      if (revealObserver) {
-        revealObserver.disconnect();
-        revealObserver = null;
-      }
+      cleanupScrollEffects();
       pauseVideoShowAlternative(false);
     } else {
       syncPlayback();
@@ -427,10 +650,8 @@
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("pagehide", onPageHide);
-    if (typeof reducedMotion.removeEventListener === "function") {
-      reducedMotion.removeEventListener("change", onReducedMotionChange);
-    }
-    if (revealObserver) revealObserver.disconnect();
+    offMediaChange(reducedMotion, onReducedMotionChange);
+    cleanupScrollEffects();
     if (heroObserver) heroObserver.disconnect();
     video.removeEventListener("playing", onPlaying);
     video.removeEventListener("loadeddata", revealIfValidFrame);
@@ -442,9 +663,7 @@
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pageshow", onPageShow);
   window.addEventListener("pagehide", onPageHide);
-  if (typeof reducedMotion.addEventListener === "function") {
-    reducedMotion.addEventListener("change", onReducedMotionChange);
-  }
+  onMediaChange(reducedMotion, onReducedMotionChange);
 
   if (typeof IntersectionObserver === "function") {
     try {
