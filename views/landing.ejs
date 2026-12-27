@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<%- include('partials/head', { title: 'BriefReady — Crazy about clarity.', csrf }) %>
+<script>
+(function () {
+  var path = window.location.pathname;
+  if (path !== "/" && path !== "/index.html") return;
+  var landingHashes = { "#how": 1, "#capabilities": 1, "#categories": 1, "#faq": 1 };
+  if ("scrollRestoration" in history) {
+    try { history.scrollRestoration = "manual"; } catch (e) {}
+  }
+  function stripLandingHash() {
+    if (landingHashes[window.location.hash]) {
+      try {
+        history.replaceState(history.state, "", window.location.pathname + window.location.search);
+      } catch (e) {}
+    }
+  }
+  function jumpToTop() {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
+  }
+  window.__brLandingUserInteracted = false;
+  stripLandingHash();
+  jumpToTop();
+  var markInteracted = function () {
+    window.__brLandingUserInteracted = true;
+  };
+  var navKeys = { ArrowDown: 1, ArrowUp: 1, PageDown: 1, PageUp: 1, Home: 1, End: 1, " ": 1 };
+  window.addEventListener("wheel", markInteracted, { passive: true, once: true });
+  window.addEventListener("touchmove", markInteracted, { passive: true, once: true });
+  window.addEventListener("pointerdown", markInteracted, { passive: true, once: true });
+  window.addEventListener("keydown", function (e) {
+    if (navKeys[e.key]) markInteracted();
+  }, { passive: true });
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted || !window.__brLandingUserInteracted) {
+      window.__brLandingUserInteracted = false;
+      stripLandingHash();
+      jumpToTop();
+    }
+  });
+  document.addEventListener("DOMContentLoaded", function () {
+    if (!window.__brLandingUserInteracted) {
+      stripLandingHash();
+      jumpToTop();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(function () {
+          if (!window.__brLandingUserInteracted && (window.scrollY || window.pageYOffset)) {
+            jumpToTop();
+          }
+        });
+      }
+    }
+  }, { once: true });
+})();
+</script>
+<link rel="preload" href="/assets/images/BriefReady-Checklist.png" as="image">
+<link rel="stylesheet" href="/assets/css/landing.css?v=20261227-2">
+<script defer src="/assets/vendor/lucide.min.js"></script>
+<script defer src="/assets/js/base.js?v=20261227-3"></script>
+<script defer src="/assets/js/landing.js?v=20261227-1"></script>
+<script defer src="/assets/js/noir-motion.js?v=20261227-2"></script>
+</head>
+<body class="br-noir-landing">
+<%
+const nav = [
+  ['how', 'How it works'],
+  ['capabilities', 'Capabilities'],
+  ['categories', 'Project types'],
+  ['faq', 'FAQ'],
+];
+const previewTabs = [
+  ['Request', 'message-square-text'],
+  ['Review', 'list-checks'],
+  ['Relationships', 'workflow'],
+  ['Clarify', 'messages-square'],
+  ['Final Brief', 'file-text'],
+];
+const capabilities = [
+  ['paperclip', 'Start with what you have', 'Paste a conversation or upload TXT, MD, text-based PDF, and DOCX files. Add context in English, Hindi, or Hinglish.'],
+  ['scan-text', 'Trace every decision', 'Open the original passage behind a requirement. See where the client was clear and where you need a second look.'],
+  ['git-fork', 'See what depends on what', 'Follow connections between requirements, open decisions, and deliverables in a searchable project map.'],
+  ['message-circle-question', 'Ask better questions', 'Get a prioritized list of questions. Review each client reply before it changes your brief.'],
+  ['history', 'Keep the original record', 'Revisit earlier requirements, restore versions, and keep your own wording when the project changes.'],
+  ['file-down', 'Hand over a finished brief', 'Edit the document, check off deliverables, and download the latest version as a PDF or Word file.'],
+];
+const categories = [
+  ['Website Development', 'panels-top-left'],
+  ['Mobile Applications', 'smartphone'],
+  ['AI and Machine Learning', 'brain-circuit'],
+  ['Data and Analytics', 'chart-no-axes-combined'],
+  ['Graphic Design', 'pen-tool'],
+  ['UI/UX Design', 'figma'],
+  ['Marketing', 'megaphone'],
+  ['Business', 'briefcase-business'],
+  ['Finance', 'landmark'],
+  ['Education', 'graduation-cap'],
+  ['Healthcare', 'heart-pulse'],
+  ['Research', 'microscope'],
+  ['Cybersecurity', 'shield-check'],
+  ['Other Projects', 'shapes'],
+];
+const faqs = [
+  ['Do I need an account?', 'No. Projects belong to your current browser session. Keep the session cookie and download important briefs before you clear it or change devices.'],
+  ['What files can I upload?', 'TXT, MD, text-based PDF, and DOCX files are extracted locally with source page and line references. Scanned PDFs, images/screenshots, and audio recordings require pasting text directly unless a vision or transcription service is configured.'],
+  ['Can I use BriefReady without AI?', 'Yes. Local rules organize requests, extract supported documents, flag common gaps, and prepare a draft. Live AI analysis and rewriting require a configured server provider. You can also explore a separate example project.'],
+  ['Where does my information go?', 'Your project and uploaded files are stored on this server for your session. Live analysis sends active material to the configured provider. You can delete a project or remove any attachment from its workspace.'],
+  ['What if the client hasn’t answered everything?', 'Export at any point after analysis. Open decisions, assumptions and missing details stay separate from confirmed requirements.'],
+];
+%>
+<main>
+<section class="hero">
+<div class="br-noir-hero-band">
+<header class="topnav">
+<%- include('partials/logo') %>
+<nav id="links" aria-label="Primary"><% nav.forEach(([id, label]) => { %><a href="#<%= id %>"><%= label %></a><% }); %></nav>
+<div class="nav-actions"><a class="action dark" href="/workspace">Open workspace <i data-lucide="arrow-up-right"></i></a><button aria-label="Toggle navigation" id="menu" aria-expanded="false" aria-controls="links"><i data-lucide="menu"></i></button></div>
+</header>
+<div class="br-noir-hero-grid">
+<div class="hero-copy">
+<div class="tagline"><i data-lucide="sparkles"></i> Crazy about clarity.</div>
+<h1><span class="br-noir-h1-sans br-noir-h1-lead">Turn unclear</span> <span class="br-noir-h1-sans">ideas</span> <span class="br-noir-h1-tail"><span class="br-noir-h1-sans">into</span> <span class="br-noir-h1-serif">clear project briefs.</span></span></h1>
+<p>BriefReady turns messy requests, notes, and files into structured,<br class="wide"> editable briefs with every requirement linked to its source.</p>
+<div class="cta"><a class="action blue start" href="/workspace?new=1">Start a Project <i data-lucide="arrow-right"></i></a><a class="action explore" href="#capabilities"><i data-lucide="compass"></i>Explore Capabilities</a></div>
+</div>
+<div class="br-noir-hero-art" aria-hidden="true">
+<div class="br-noir-art-glow"></div>
+<svg class="br-noir-art-arcs" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid meet" fill="none" xmlns="http://www.w3.org/2000/svg" focusable="false" aria-hidden="true">
+<circle cx="315" cy="300" r="244" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+<circle cx="338" cy="300" r="192" stroke="rgba(217,33,46,0.14)" stroke-width="1" stroke-dasharray="4 10"/>
+<path d="M98 426C196 520 398 534 504 420" stroke="rgba(255,87,87,0.12)" stroke-width="1.2"/>
+</svg>
+<div class="br-noir-art-stage">
+<img class="br-noir-art-png" src="/assets/images/BriefReady-Checklist.png" alt="" width="800" height="800" decoding="async" fetchpriority="high">
+<img class="br-noir-art-webp" data-src="/assets/images/BriefReady-Checklist.webp" alt="" width="560" height="560" decoding="async" aria-hidden="true">
+<video class="br-noir-art-video" data-src="/assets/images/BriefReady-Checklist.webm" width="800" height="800" muted loop playsinline webkit-playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>
+</div>
+<div class="br-noir-art-shadow"></div>
+</div>
+</div>
+</div>
+<div class="showcase" id="how">
+<div class="window">
+<aside><%- include('partials/logo') %><div class="eyebrow">Workspace</div>
+<div class="preview-tabs" aria-label="Example workflow">
+<% previewTabs.forEach(([key, ico], idx) => { %><button data-tab="<%= idx %>" aria-pressed="<%= idx === 1 ? 'true' : 'false' %>"><i data-lucide="<%= ico %>"></i><%= key %></button><% }); %></div>
+</aside>
+<div class="preview">
+<div class="crumb"><span><i data-lucide="folder-open"></i> Luna Studio website</span><span class="sample">Example project</span><a href="/workspace?demo=1" class="demo">Try demo <i data-lucide="arrow-up-right"></i></a></div>
+<div id="sample-content" aria-live="polite"></div>
+</div></div></div>
+<div class="caption">Explore the five steps above or <a href="/workspace?demo=1">open the interactive demo <i data-lucide="arrow-up-right"></i></a></div>
+</section>
+<section class="block" id="capabilities">
+<div class="section-label">Capabilities</div>
+<h2>From first message to final brief.</h2>
+<div class="row g-4 text-start">
+<% capabilities.forEach(([ico, t, info]) => { %>
+<div class="col-lg-4 col-sm-6"><article><i data-lucide="<%= ico %>"></i><h3><%= t %></h3><p><%= info %></p></article></div><% }); %>
+</div></section>
+<section class="types" id="categories"><div class="block"><div class="section-label">Project types</div><h2>What are you working on?</h2><div class="gallery">
+<% categories.forEach(([type, ico]) => { %><a href="/workspace?new=1&amp;category=<%= encodeURIComponent(type) %>"><i data-lucide="<%= ico %>"></i><%= type %></a><% }); %></div></div></section>
+<section id="faq" class="block"><div class="section-label">FAQ</div><h2>Before you start</h2>
+<% faqs.forEach(([q, answer]) => { %>
+<details><summary><%= q %><i data-lucide="plus"></i></summary><p><%= answer %></p></details><% }); %>
+<div class="mt-5"><a class="action blue start" href="/workspace?new=1">Start a Project <i data-lucide="arrow-right"></i></a></div>
+</section>
+</main><footer><%- include('partials/logo') %><% nav.forEach(([id, label]) => { %><a href="#<%= id %>"><%= label %></a><% }); %><span>Crazy about clarity.</span></footer>
+<script type="application/json" id="demo-preview-data"><%- JSON.stringify(typeof demoPreview !== 'undefined' ? demoPreview : null).replace(/</g, '\\u003c') %></script>
+<div id="notice" role="status" aria-live="polite"></div>
+<noscript>Enable JavaScript to work on a project.</noscript>
+</body>
+</html>
