@@ -757,7 +757,9 @@ function settings() {
   const stateMsg =
     s.configured.length && s.mode === "gemini"
       ? "Live Gemini AI is active. If tokens or quota run out, BriefReady continues directly in Local rules mode."
-      : "Running in Local rules mode. BriefReady checks Gemini again automatically later or when you click Test connection.";
+      : s.configured.length
+        ? "Running in Local rules mode. BriefReady checks Gemini again automatically later or when you click Test connection."
+        : "Running in Local rules mode. No Gemini API key is configured on this server. Click Test connection to check availability.";
   modal(
     "Connection settings",
     `<p>${esc(stateMsg)}</p>
@@ -768,9 +770,10 @@ function settings() {
          "Provider",
          s.configured.map((v) => [v, v]),
          s.provider,
-       ) + button("test", "Test connection", "radio", "", "action blue tiny")
+       )
      : ""
  }
+ ${button("test", "Test connection", "radio", "", "action blue tiny")}
  ${
    s.models?.length
      ? select(
