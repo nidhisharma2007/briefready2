@@ -98,9 +98,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Health check
+// Health check & favicon (before session middleware so they never create junk sessions or write to disk)
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+app.get("/favicon.ico", (_req, res) => {
+  res.redirect(302, "/assets/images/mark.svg");
 });
 
 function parseCookieValues(cookieHeader, name) {
@@ -960,10 +964,6 @@ app.get("/", (_req, res) => {
 
 app.get("/workspace", (_req, res) => {
   res.render("workspace");
-});
-
-app.get("/favicon.ico", (_req, res) => {
-  res.redirect(302, "/assets/images/mark.svg");
 });
 
 app.get("/workspace/:pid", (req, res) => {

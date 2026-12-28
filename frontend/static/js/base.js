@@ -10,14 +10,47 @@ const esc = (s) =>
       ],
   );
 const icon = (name) => '<i aria-hidden="true" data-lucide="' + name + '"></i>';
-const icons = () => {
+const _iconSvgCache = new Map();
+const _toPascal = (name) =>
+  String(name || "").replace(/(^|[-_])([a-z0-9])/gi, (_, __, ch) => ch.toUpperCase());
+const icons = (root) => {
   if (typeof lucide === "undefined" || typeof lucide.createIcons !== "function") {
     return;
   }
+  const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+  const targets = scope.querySelectorAll("[data-lucide]");
+  if (!targets.length) return;
   try {
-    lucide.createIcons({
-      attrs: { "aria-hidden": "true", "stroke-width": 1.85 },
-    });
+    const attrs = { "aria-hidden": "true", "stroke-width": 1.85 };
+    if (typeof lucide.createElement === "function" && lucide.icons) {
+      let missed = false;
+      for (let i = 0; i < targets.length; i++) {
+        const el = targets[i];
+        const raw = el.getAttribute("data-lucide");
+        if (!raw) continue;
+        let proto = _iconSvgCache.get(raw);
+        if (!proto) {
+          const def = lucide.icons[_toPascal(raw)];
+          if (!def) {
+            missed = true;
+            continue;
+          }
+          proto = lucide.createElement(def, {
+            ...attrs,
+            class: "lucide lucide-" + raw,
+          });
+          _iconSvgCache.set(raw, proto);
+        }
+        const clone = proto.cloneNode(true);
+        const extraClass = el.getAttribute("class");
+        if (extraClass) {
+          clone.setAttribute("class", "lucide lucide-" + raw + " " + extraClass);
+        }
+        el.replaceWith(clone);
+      }
+      if (!missed) return;
+    }
+    lucide.createIcons({ attrs });
   } catch {
     /* keep UI interactive if icon rendering fails */
   }
@@ -178,7 +211,6 @@ window.addEventListener("pageshow", (evt) => {
     const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const startHeight = details.offsetHeight;
     details.style.overflow = "hidden";
-    details.style.willChange = "height";
     if (isClosing) {
       details.classList.add("br-details-closing");
       const endHeight = summary.offsetHeight + padY;

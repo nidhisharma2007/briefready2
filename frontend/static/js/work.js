@@ -2232,14 +2232,14 @@ content.addEventListener("input", (e) => {
   if (t.id === "message") {
     if (requestError) setRequestError("");
     clearTimeout(hintTimer);
-    hintTimer = setTimeout(showHint, 360);
+    hintTimer = setTimeout(showHint, 220);
   }
   if (t.dataset.section) {
     edits[t.dataset.section] = t.value;
     resize(t);
     saved("Saving…");
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => flush().catch(showError), 550);
+    saveTimer = setTimeout(() => flush().catch(showError), 380);
   }
 });
 content.addEventListener("change", (e) => {

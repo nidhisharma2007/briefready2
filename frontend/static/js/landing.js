@@ -185,17 +185,22 @@ let userPaused = false;
 let pointerInside = false;
 let focusInside = false;
 let tourTimer = null;
-let countRaf = 0;
 let tourIndex = 0;
 let firstRevealDone = false;
 
-function updateTabIndicator() {
+let lastTabIndicatorKey = "";
+function updateTabIndicator(force = false) {
   const container = $(".preview-tabs");
   const indicator = $(".preview-tab-indicator");
   if (!container || !indicator) return;
   const active = container.querySelector('button[aria-pressed="true"]');
   if (!active) return;
   const isRow = window.innerWidth <= 860;
+  const key = isRow
+    ? `r:${activeTab}:${active.offsetWidth}:${active.offsetLeft}`
+    : `c:${activeTab}:${active.offsetHeight}:${active.offsetTop}`;
+  if (!force && key === lastTabIndicatorKey) return;
+  lastTabIndicatorKey = key;
   if (isRow) {
     indicator.style.width = active.offsetWidth + "px";
     indicator.style.height = "";
@@ -207,43 +212,41 @@ function updateTabIndicator() {
   }
 }
 
-function getNow() {
-  return typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
-}
-
-function animateStatNumbers() {
-  if (countRaf) cancelAnimationFrame(countRaf);
-  if (reducedMotionQuery.matches) return;
-  const nums = $$(".sample-stats strong");
-  if (!nums.length) return;
-  const targets = nums.map((el) => Number(el.textContent) || 0);
-  const start = getNow();
-  const dur = 420;
-  const tick = (now) => {
-    const t = Math.min(1, Math.max(0, ((typeof now === "number" ? now : getNow()) - start) / dur));
-    const eased = 1 - Math.pow(1 - t, 3);
-    nums.forEach((el, i) => {
-      el.textContent = String(Math.round(targets[i] * eased));
-    });
-    if (t < 1) {
-      countRaf = requestAnimationFrame(tick);
-    } else {
-      countRaf = 0;
-    }
-  };
-  countRaf = requestAnimationFrame(tick);
-}
-
+let tourBarRaf = 0;
+let tourBarAnim = null;
 function restartTourBar(running) {
   const bar = $("#sample-tour-bar");
   if (!bar) return;
+  if (tourBarRaf) {
+    cancelAnimationFrame(tourBarRaf);
+    tourBarRaf = 0;
+  }
+  if (tourBarAnim) {
+    try {
+      tourBarAnim.cancel();
+    } catch {
+      /* noop */
+    }
+    tourBarAnim = null;
+  }
   bar.classList.remove("is-running");
+  bar.style.transform = "scaleX(0)";
   bar.style.animationDuration = `${TOUR_MS}ms`;
   if (!running || reducedMotionQuery.matches) return;
-  void bar.offsetWidth;
-  bar.classList.add("is-running");
+  if (typeof bar.animate === "function") {
+    bar.style.transform = "";
+    tourBarAnim = bar.animate(
+      [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+      { duration: TOUR_MS, easing: "linear", fill: "forwards" },
+    );
+    return;
+  }
+  tourBarRaf = requestAnimationFrame(() => {
+    tourBarRaf = 0;
+    if (!bar.isConnected) return;
+    bar.style.transform = "";
+    bar.classList.add("is-running");
+  });
 }
 
 function stopTourTimer() {
@@ -352,8 +355,10 @@ function preview(tab = 1, selected = 0, opts = {}) {
       ? `<a class="action tiny blue" href="${workspaceHref}?demo=1">Try demo</a>`
       : `<button type="button" class="action tiny" data-tab="4">${icon("file-text")}View brief</button>`) +
     `</div>${pages[tab]}`;
-  icons();
-  requestAnimationFrame(updateTabIndicator);
+  icons(sampleEl);
+  if (!previewMounted || isTabChange) {
+    requestAnimationFrame(() => updateTabIndicator(false));
+  }
 
   const shouldAnimate =
     !reducedMotionQuery.matches &&
@@ -361,9 +366,10 @@ function preview(tab = 1, selected = 0, opts = {}) {
 
   if (shouldAnimate) {
     sampleEl.classList.remove("br-sample-enter");
-    void sampleEl.offsetWidth;
-    sampleEl.classList.add("br-sample-enter");
-    if (tab === 1) animateStatNumbers();
+    requestAnimationFrame(() => {
+      if (!sampleEl.isConnected) return;
+      sampleEl.classList.add("br-sample-enter");
+    });
   }
   previewMounted = true;
 }
@@ -386,37 +392,6 @@ if (howSection) {
     focusInside = false;
     scheduleNextTourStep();
   });
-
-  // Subtle matte sheen following cursor over the Luna Studio showcase frame
-  if (
-    !reducedMotionQuery.matches &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(hover: hover) and (pointer: fine)").matches
-  ) {
-    let sheenRaf = 0;
-    let lastEvt = null;
-    const paintSheen = () => {
-      sheenRaf = 0;
-      if (!lastEvt) return;
-      const r = howSection.getBoundingClientRect();
-      howSection.style.setProperty("--mx", `${(lastEvt.clientX - r.left).toFixed(0)}px`);
-      howSection.style.setProperty("--my", `${(lastEvt.clientY - r.top).toFixed(0)}px`);
-    };
-    const onMove = (evt) => {
-      lastEvt = evt;
-      if (!sheenRaf) sheenRaf = requestAnimationFrame(paintSheen);
-    };
-    howSection.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pagehide", (evt) => {
-      if (sheenRaf) {
-        cancelAnimationFrame(sheenRaf);
-        sheenRaf = 0;
-      }
-      if (!evt.persisted) {
-        howSection.removeEventListener("pointermove", onMove);
-      }
-    });
-  }
 
   howSection.addEventListener("keydown", (e) => {
     const tabBtn = e.target.closest(".preview-tabs button[data-tab]");
@@ -446,33 +421,48 @@ if (howSection) {
     }
   });
 
-  // Trigger live entrance & start gentle auto-tour only when #how enters view
+  // Trigger live entrance & start gentle auto-tour whenever #how is in view (low threshold for short/mobile screens)
+  const enterShowcase = (isInitial = false) => {
+    const wasVisible = showcaseVisible;
+    showcaseVisible = true;
+    howSection.classList.add("is-in-view");
+    if (!wasVisible && !isInitial) {
+      userPaused = false;
+    }
+    requestAnimationFrame(() => updateTabIndicator(true));
+    if ((!firstRevealDone || !wasVisible) && !reducedMotionQuery.matches) {
+      firstRevealDone = true;
+      preview(activeTab, activeFilter, { forceAnimate: true });
+    }
+    scheduleNextTourStep();
+  };
+  const leaveShowcase = () => {
+    showcaseVisible = false;
+    howSection.classList.remove("is-in-view");
+    stopTourTimer();
+    firstRevealDone = false;
+    userPaused = false;
+  };
+  const initRect = howSection.getBoundingClientRect();
+  if (initRect.top < (window.innerHeight || 900) && initRect.bottom > 0) {
+    enterShowcase(true);
+  }
   if (typeof IntersectionObserver === "function") {
     const viewObs = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        showcaseVisible = entry.isIntersecting;
-        howSection.classList.toggle("is-in-view", showcaseVisible);
-        if (showcaseVisible) {
-          if (!firstRevealDone && !reducedMotionQuery.matches) {
-            firstRevealDone = true;
-            preview(activeTab, activeFilter, { forceAnimate: true });
-          }
-          scheduleNextTourStep();
-        } else {
-          stopTourTimer();
-        }
+        if (entry.isIntersecting) enterShowcase(false);
+        else leaveShowcase();
       },
-      { threshold: 0.2 },
+      { threshold: 0.05 },
     );
     viewObs.observe(howSection);
     window.addEventListener("pagehide", (evt) => {
       if (!evt.persisted) viewObs.disconnect();
     });
   } else {
-    showcaseVisible = true;
-    howSection.classList.add("is-in-view");
+    enterShowcase(true);
   }
 }
 
@@ -493,16 +483,6 @@ $$(".workflow-stage-btn").forEach((btn) => {
 function onReducedMotionChange() {
   if (reducedMotionQuery.matches) {
     stopTourTimer();
-    if (countRaf) {
-      cancelAnimationFrame(countRaf);
-      countRaf = 0;
-    }
-    const nums = $$(".sample-stats strong");
-    if (nums.length && activeTab === 1) {
-      sample.forEach((entry, i) => {
-        if (nums[i]) nums[i].textContent = String(Math.max(0, entry.length - 2));
-      });
-    }
   } else {
     scheduleNextTourStep();
   }
@@ -518,17 +498,13 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") scheduleNextTourStep();
   else stopTourTimer();
 });
-window.addEventListener("resize", updateTabIndicator);
+window.addEventListener("resize", () => updateTabIndicator(true));
 window.addEventListener("pageshow", () => {
-  requestAnimationFrame(updateTabIndicator);
+  requestAnimationFrame(() => updateTabIndicator(true));
   scheduleNextTourStep();
 });
 window.addEventListener("pagehide", () => {
   stopTourTimer();
-  if (countRaf) {
-    cancelAnimationFrame(countRaf);
-    countRaf = 0;
-  }
 });
 
 preview(1, 0);

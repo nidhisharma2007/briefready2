@@ -171,7 +171,7 @@ body.drawer-open {
   color: var(--br-ui-text-secondary);
   text-align: left;
   min-width: 0;
-  transition: background-color 0.16s var(--br-ui-ease), color 0.16s var(--br-ui-ease), box-shadow 0.16s var(--br-ui-ease);
+  transition: background-color 0.16s var(--br-ui-ease), color 0.16s var(--br-ui-ease);
 }
 #steps button svg,
 .recent svg,
@@ -233,7 +233,7 @@ body.drawer-open {
   color: var(--br-ui-text-secondary);
   margin-bottom: 8px;
   flex-shrink: 0;
-  transition: border-color var(--dur-btn) var(--br-ui-ease), box-shadow var(--dur-btn) var(--br-ui-ease);
+  transition: border-color var(--dur-btn) var(--br-ui-ease);
 }
 .search:focus-within {
   border-color: #d4d4d8;
@@ -407,7 +407,7 @@ body.drawer-open {
   padding: 22px;
   box-shadow: 0 1px 2px rgba(17, 17, 19, 0.03), 0 4px 14px -6px rgba(17, 17, 19, 0.04);
   margin-bottom: 16px;
-  transition: border-color var(--dur-btn) var(--br-ui-ease), box-shadow var(--dur-btn) var(--br-ui-ease);
+  transition: border-color var(--dur-btn) var(--br-ui-ease);
 }
 .panel.req:hover,
 .q-card:hover,
@@ -427,7 +427,7 @@ body.drawer-open {
   animation: br-view-enter 190ms var(--br-ui-ease);
 }
 .br-status-changed {
-  animation: br-status-pulse 520ms var(--br-ui-ease);
+  animation: br-status-pulse 300ms var(--br-ui-ease);
 }
 .ws-summary-grid {
   display: grid;
@@ -450,14 +450,14 @@ body.drawer-open {
   padding: 15px 17px;
   box-shadow: 0 1px 2px rgba(17, 17, 19, 0.025), 0 4px 12px -6px rgba(17, 17, 19, 0.04);
   min-width: 0;
-  transition: border-color var(--dur-btn) var(--br-ui-ease), transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
-  animation: br-view-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transition: border-color var(--dur-btn) var(--br-ui-ease), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: br-view-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 .ws-summary-card:nth-child(2) {
-  animation-delay: 40ms;
+  animation-delay: 20ms;
 }
 .ws-summary-card:nth-child(3) {
-  animation-delay: 80ms;
+  animation-delay: 40ms;
 }
 .ws-summary-card:hover {
   border-color: #d6d6dc;
@@ -559,7 +559,7 @@ body.drawer-open {
   box-shadow: 0 1px 2px rgba(17, 17, 19, 0.02);
   font-size: 13px;
   color: var(--br-ui-text-secondary);
-  animation: br-view-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: br-view-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 .ws-strip-item {
   display: inline-flex;
@@ -628,7 +628,7 @@ summary:after {
   margin-left: auto;
   transform: rotate(-90deg);
   color: var(--br-ui-text-secondary);
-  transition: transform 220ms var(--br-ui-ease), color var(--dur-btn) var(--br-ui-ease);
+  transition: transform 140ms var(--br-ui-ease), color var(--dur-btn) var(--br-ui-ease);
 }
 details[open] > summary:after {
   transform: rotate(0);
@@ -734,12 +734,12 @@ progress::-webkit-progress-bar {
 progress::-webkit-progress-value {
   background: var(--br-ui-action);
   border-radius: 20px;
-  transition: width 320ms var(--br-ui-ease);
+  transition: width 160ms var(--br-ui-ease);
 }
 progress::-moz-progress-bar {
   background: var(--br-ui-action);
   border-radius: 20px;
-  transition: width 320ms var(--br-ui-ease);
+  transition: width 160ms var(--br-ui-ease);
 }
 .viewhead {
   display: flex;
@@ -794,7 +794,7 @@ progress::-moz-progress-bar {
   margin: 10px 0 8px;
   border: 1.5px solid var(--br-ui-line);
   box-shadow: 0 4px 16px rgba(17, 17, 19, 0.04);
-  transition: border-color 0.16s var(--br-ui-ease), box-shadow 0.16s var(--br-ui-ease);
+  transition: border-color 0.16s var(--br-ui-ease);
 }
 .composer:focus-within {
   border-color: var(--br-ui-action);
@@ -865,7 +865,7 @@ progress::-moz-progress-bar {
   margin-bottom: 12px;
   line-height: 1.65;
   box-shadow: 0 1px 2px rgba(17, 17, 19, 0.025);
-  transition: border-color var(--dur-btn) var(--br-ui-ease), box-shadow var(--dur-btn) var(--br-ui-ease);
+  transition: border-color var(--dur-btn) var(--br-ui-ease);
 }
 .message .bar {
   margin-bottom: 8px;
@@ -1007,8 +1007,7 @@ progress::-moz-progress-bar {
   font-weight: 560;
   transition:
     background-color var(--dur-btn) var(--br-ui-ease),
-    color var(--dur-btn) var(--br-ui-ease),
-    box-shadow var(--dur-btn) var(--br-ui-ease);
+    color var(--dur-btn) var(--br-ui-ease);
 }
 .brief-switch button[aria-pressed="true"] {
   background: var(--br-ui-white);
@@ -1100,7 +1099,7 @@ progress::-moz-progress-bar {
   border-radius: 999px;
   background: var(--br-ui-panel);
   color: var(--br-ui-ink);
-  transition: background-color 200ms var(--br-ui-ease), color 200ms var(--br-ui-ease);
+  transition: background-color 140ms var(--br-ui-ease), color 140ms var(--br-ui-ease);
 }
 .filters .filter-chip .chip-label {
   grid-column: 1 / -1;
@@ -1159,10 +1158,9 @@ progress::-moz-progress-bar {
   background: var(--wash);
   border-color: var(--tone);
   transition:
-    background-color 220ms var(--br-ui-ease),
-    color 220ms var(--br-ui-ease),
-    border-color 220ms var(--br-ui-ease),
-    box-shadow 220ms var(--br-ui-ease);
+    background-color 180ms var(--br-ui-ease),
+    color 180ms var(--br-ui-ease),
+    border-color 180ms var(--br-ui-ease);
 }
 .badge-label {
   display: inline-flex;
@@ -1929,9 +1927,7 @@ dialog[open] {
   animation: br-modal-in var(--dur-modal) var(--br-ui-ease);
 }
 dialog::backdrop {
-  background: rgba(17, 17, 19, 0.52);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgba(17, 17, 19, 0.56);
 }
 dialog[open]::backdrop {
   animation: br-backdrop-in var(--dur-dd) var(--br-ui-ease);
@@ -1974,7 +1970,7 @@ mark {
   animation: br-dd-in var(--dur-dd) var(--br-ui-ease);
 }
 .req.panel.active {
-  animation: br-status-pulse 620ms var(--br-ui-ease);
+  animation: br-status-pulse 300ms var(--br-ui-ease);
 }
 @media (max-width: 1180px) {
   .workbody {

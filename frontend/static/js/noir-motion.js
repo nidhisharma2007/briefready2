@@ -17,18 +17,19 @@
       navigator.connection.saveData,
   );
 
-  // Reference-inspired progressive scroll reveals with natural staggered card/list waves
   const revealItems = [];
   const registerReveal = (el, opts = {}) => {
     if (!el) return;
     if (opts.kind === "card") el.classList.add("br-reveal-card");
     if (opts.kind === "fade") el.classList.add("br-reveal-fade");
-    revealItems.push({ el, delay: opts.delay || 0 });
+    const delay = opts.delay || 0;
+    if (delay > 0) el.style.setProperty("--d", `${delay}ms`);
+    revealItems.push(el);
   };
   const registerGroup = (selector, opts = {}) => {
     const els = Array.from(document.querySelectorAll(selector));
-    const step = opts.step ?? 70;
-    const cap = opts.cap ?? 420;
+    const step = opts.step ?? 28;
+    const cap = opts.cap ?? 160;
     els.forEach((el, i) => {
       registerReveal(el, {
         kind: opts.kind || "card",
@@ -37,38 +38,34 @@
     });
   };
 
-  registerGroup(".workflow-notes li", { kind: "card", base: 40, step: 65, cap: 340 });
-  registerReveal(document.querySelector(".caption > a"), { kind: "fade", delay: 140 });
+  registerGroup(".workflow-notes li", { kind: "card", base: 0, step: 28, cap: 120 });
+  registerReveal(document.querySelector(".caption > a"), { kind: "fade", delay: 60 });
   registerReveal(document.querySelector("#capabilities .section-label"), { delay: 0 });
-  registerReveal(document.querySelector("#capabilities > h2"), { delay: 80 });
-  registerGroup("#capabilities article", { kind: "card", base: 60, step: 75, cap: 435 });
+  registerReveal(document.querySelector("#capabilities > h2"), { delay: 25 });
+  registerGroup("#capabilities article", { kind: "card", base: 0, step: 28, cap: 140 });
 
   registerReveal(document.querySelector("#tools .section-label"), { delay: 0 });
-  registerReveal(document.querySelector("#tools h2"), { delay: 70 });
-  registerReveal(document.querySelector("#tools .section-sub"), { kind: "fade", delay: 130 });
-  registerGroup("#tools .br-tool-card", { kind: "card", base: 50, step: 65, cap: 390 });
+  registerReveal(document.querySelector("#tools h2"), { delay: 25 });
+  registerReveal(document.querySelector("#tools .section-sub"), { kind: "fade", delay: 45 });
+  registerGroup("#tools .br-tool-card", { kind: "card", base: 0, step: 28, cap: 140 });
 
   registerReveal(document.querySelector("#categories .section-label"), { delay: 0 });
-  registerReveal(document.querySelector("#categories h2"), { delay: 75 });
-  registerReveal(document.querySelector("#categories .section-sub"), { kind: "fade", delay: 140 });
-  registerGroup("#categories .gallery a", { kind: "card", base: 40, step: 38, cap: 460 });
+  registerReveal(document.querySelector("#categories h2"), { delay: 25 });
+  registerReveal(document.querySelector("#categories .section-sub"), { kind: "fade", delay: 45 });
+  registerGroup("#categories .gallery a", { kind: "card", base: 0, step: 16, cap: 160 });
 
   registerReveal(document.querySelector("#faq > .section-label"), { delay: 0 });
-  registerReveal(document.querySelector("#faq > h2"), { delay: 75 });
-  registerReveal(document.querySelector("#faq > .mt-5"), { kind: "fade", delay: 150 });
-  registerGroup("#faq > details", { kind: "fade", base: 50, step: 65, cap: 375 });
+  registerReveal(document.querySelector("#faq > h2"), { delay: 25 });
+  registerReveal(document.querySelector("#faq > .mt-5"), { kind: "fade", delay: 45 });
+  registerGroup("#faq > details", { kind: "fade", base: 0, step: 25, cap: 125 });
   registerReveal(document.querySelector("footer"), { kind: "fade", delay: 0 });
 
-  const delayByEl = new WeakMap();
-  revealItems.forEach(({ el, delay }) => delayByEl.set(el, delay));
-
   const revealAll = () => {
-    revealItems.forEach(({ el }) => {
+    for (let i = 0; i < revealItems.length; i++) {
+      const el = revealItems[i];
       el.classList.remove("br-noir-reveal", "br-reveal-card", "br-reveal-fade");
       el.classList.add("is-visible");
-      el.style.transitionDelay = "";
-      el.style.willChange = "";
-    });
+    }
   };
 
   let revealObserver = null;
@@ -78,7 +75,6 @@
   let lastDepthY = -1;
   let lastProgress = -1;
   let progressEl = null;
-  const revealTimers = new Set();
 
   const clearScrollDepth = () => {
     lastDepthY = -1;
@@ -109,8 +105,6 @@
       cancelAnimationFrame(scrollRaf);
       scrollRaf = 0;
     }
-    for (const id of revealTimers) clearTimeout(id);
-    revealTimers.clear();
     clearScrollDepth();
   };
 
@@ -118,71 +112,52 @@
     revealAll();
   } else {
     try {
-      // Only hide elements that are below the fold on initial paint so above-the-fold stays crisp
       const vh = window.innerHeight || 900;
-      revealItems.forEach(({ el }) => {
+      for (let i = 0; i < revealItems.length; i++) {
+        const el = revealItems[i];
+        el.classList.add("br-noir-reveal");
         const rect = el.getBoundingClientRect();
         if (rect.top < vh * 0.96 && rect.bottom > 0) {
           el.classList.add("is-visible");
-        } else {
-          el.classList.add("br-noir-reveal");
         }
-      });
+      }
+      // Single lightweight observer: toggles only .is-visible (no will-change thrashing, no timers)
       revealObserver = new IntersectionObserver(
-        (entries, observer) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
+        (entries) => {
+          const curVh = window.innerHeight || 900;
+          for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
             const el = entry.target;
-            const delay = delayByEl.get(el) || 0;
-            if (delay) el.style.transitionDelay = `${delay}ms`;
-            el.classList.add("is-visible");
-            const finalize = () => {
-              el.style.transitionDelay = "";
-              el.classList.remove("br-noir-reveal", "br-reveal-card", "br-reveal-fade");
-              el.removeEventListener("transitionend", onEnd);
-            };
-            const onEnd = (evt) => {
-              if (evt.target !== el || evt.propertyName !== "opacity") return;
-              clearTimeout(tid);
-              revealTimers.delete(tid);
-              finalize();
-            };
-            const tid = setTimeout(() => {
-              revealTimers.delete(tid);
-              finalize();
-            }, delay + 720);
-            revealTimers.add(tid);
-            el.addEventListener("transitionend", onEnd);
-            observer.unobserve(el);
+            if (entry.isIntersecting) {
+              el.classList.add("is-visible");
+            } else {
+              const r = entry.boundingClientRect;
+              if (r.bottom <= 6 || r.top >= curVh - 6) {
+                el.classList.remove("is-visible");
+              }
+            }
           }
         },
-        { threshold: 0.06, rootMargin: "0px 0px -28px 0px" },
+        { threshold: 0.02, rootMargin: "0px 0px -10px 0px" },
       );
-      revealItems.forEach(({ el }) => {
-        if (el.classList.contains("br-noir-reveal")) {
-          revealObserver.observe(el);
-        } else {
-          el.classList.remove("br-reveal-card", "br-reveal-fade");
-        }
-      });
+      for (let i = 0; i < revealItems.length; i++) {
+        revealObserver.observe(revealItems[i]);
+      }
     } catch {
       revealAll();
       revealObserver = null;
     }
 
-    // Active section scroll-spy highlight on topnav links and right-side chapter dots
+    // Active section scroll-spy highlight on topnav links
     try {
       const navLinks = Array.from(document.querySelectorAll('.topnav nav a[href^="#"]'));
-      const dotLinks = Array.from(document.querySelectorAll(".br-chapter-dots a[data-chapter]"));
       const linkMap = new Map(navLinks.map((a) => [a.getAttribute("href").slice(1), a]));
       const sectionIds = ["how", "capabilities", "tools", "categories", "faq"];
       const sections = sectionIds.map((id) => document.getElementById(id)).filter(Boolean);
       const setActive = (id) => {
         navLinks.forEach((a) => a.classList.toggle("is-active", a === linkMap.get(id)));
-        const dotId = id || "top";
-        dotLinks.forEach((a) => a.classList.toggle("is-active", a.dataset.chapter === dotId));
       };
-      if (sections.length && (navLinks.length || dotLinks.length)) {
+      if (sections.length && navLinks.length) {
         spyObserver = new IntersectionObserver(
           (entries) => {
             const visible = entries
@@ -202,39 +177,6 @@
       spyObserver = null;
     }
 
-    // Subtle pointer-following spotlight on capability & shared tool cards (hover devices only)
-    const canHover =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    if (canHover) {
-      const spotlightCleanups = [];
-      document.querySelectorAll(".br-spotlight-card").forEach((card) => {
-        let raf = 0;
-        let lastEvt = null;
-        const paint = () => {
-          raf = 0;
-          if (!lastEvt) return;
-          const r = card.getBoundingClientRect();
-          card.style.setProperty("--mx", `${(lastEvt.clientX - r.left).toFixed(0)}px`);
-          card.style.setProperty("--my", `${(lastEvt.clientY - r.top).toFixed(0)}px`);
-        };
-        const onMove = (evt) => {
-          lastEvt = evt;
-          if (!raf) raf = requestAnimationFrame(paint);
-        };
-        card.addEventListener("pointermove", onMove, { passive: true });
-        spotlightCleanups.push(() => {
-          if (raf) cancelAnimationFrame(raf);
-          card.removeEventListener("pointermove", onMove);
-        });
-      });
-      window.addEventListener(
-        "pagehide",
-        () => spotlightCleanups.forEach((fn) => fn()),
-        { once: true },
-      );
-    }
-
     // Subtle GPU-composited scroll progress hairline & hero ambient depth (zero layout shift)
     progressEl = document.querySelector(".br-scroll-progress");
     if (!progressEl) {
@@ -245,6 +187,13 @@
     }
     const arcsEl = document.querySelector(".br-noir-art-arcs");
     const glowEl = document.querySelector(".br-noir-art-glow");
+    let cachedMaxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+    const updateMaxScroll = () => {
+      cachedMaxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+    };
+    window.addEventListener("resize", updateMaxScroll, { passive: true });
+    window.addEventListener("load", updateMaxScroll, { once: true });
+    document.addEventListener("toggle", updateMaxScroll, true);
     const applyDepth = () => {
       scrollRaf = 0;
       if (reducedMotion.matches) {
@@ -252,20 +201,21 @@
         return;
       }
       const rawY = Math.max(window.scrollY || window.pageYOffset || 0, 0);
-      const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
-      const pct = Math.min(1, rawY / maxScroll);
+      const pct = Math.min(1, rawY / Math.max(cachedMaxScroll, 1));
       if (progressEl && Math.abs(pct - lastProgress) > 0.001) {
         lastProgress = pct;
         progressEl.style.transform = `scaleX(${pct.toFixed(4)})`;
       }
-      const y = Math.min(rawY, 700);
-      if (y !== lastDepthY) {
-        lastDepthY = y;
-        if (arcsEl) {
-          arcsEl.style.transform = `translate3d(0, ${(y * 0.036).toFixed(1)}px, 0)`;
-        }
-        if (glowEl) {
-          glowEl.style.transform = `translate3d(0, ${(y * -0.022).toFixed(1)}px, 0)`;
+      if (rawY <= 720) {
+        const y = Math.min(rawY, 700);
+        if (y !== lastDepthY) {
+          lastDepthY = y;
+          if (arcsEl) {
+            arcsEl.style.transform = `translate3d(0, ${(y * 0.036).toFixed(1)}px, 0)`;
+          }
+          if (glowEl) {
+            glowEl.style.transform = `translate3d(0, ${(y * -0.022).toFixed(1)}px, 0)`;
+          }
         }
       }
     };
@@ -274,11 +224,22 @@
     };
     window.addEventListener("scroll", scrollHandler, { passive: true });
     window.addEventListener("pageshow", () => {
+      updateMaxScroll();
       lastDepthY = -1;
       lastProgress = -1;
       applyDepth();
     });
-    window.addEventListener("pagehide", cleanupScrollEffects, { once: true });
+    window.addEventListener("pagehide", (evt) => {
+      if (scrollRaf) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+      if (!evt || !evt.persisted) {
+        window.removeEventListener("resize", updateMaxScroll);
+        document.removeEventListener("toggle", updateMaxScroll, true);
+        cleanupScrollEffects();
+      }
+    });
     applyDepth();
   }
 
@@ -412,31 +373,29 @@
     showAnimatedWebP();
   };
 
-  // Detect unexpected opaque black VP9 rendering by sampling the 4 outer corners of a decoded frame.
+  let alphaProbeCanvas = null;
+  let alphaProbeCtx = null;
   const hasOpaqueBlackBackground = () => {
     try {
       if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
         return false;
       }
-      const sampleSize = 16;
-      const canvas = document.createElement("canvas");
-      canvas.width = sampleSize;
-      canvas.height = sampleSize;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return false;
-      ctx.clearRect(0, 0, sampleSize, sampleSize);
-      ctx.drawImage(video, 0, 0, sampleSize, sampleSize);
-      const corners = [
-        ctx.getImageData(0, 0, 1, 1).data,
-        ctx.getImageData(sampleSize - 1, 0, 1, 1).data,
-        ctx.getImageData(0, sampleSize - 1, 1, 1).data,
-        ctx.getImageData(sampleSize - 1, sampleSize - 1, 1, 1).data,
-      ];
-      return corners.every(
-        (px) => px[3] >= 250 && px[0] <= 10 && px[1] <= 10 && px[2] <= 10,
+      const sampleSize = 4;
+      if (!alphaProbeCanvas) {
+        alphaProbeCanvas = document.createElement("canvas");
+        alphaProbeCanvas.width = sampleSize;
+        alphaProbeCanvas.height = sampleSize;
+        alphaProbeCtx = alphaProbeCanvas.getContext("2d", { willReadFrequently: true });
+      }
+      if (!alphaProbeCtx) return false;
+      alphaProbeCtx.clearRect(0, 0, sampleSize, sampleSize);
+      alphaProbeCtx.drawImage(video, 0, 0, sampleSize, sampleSize);
+      const data = alphaProbeCtx.getImageData(0, 0, sampleSize, sampleSize).data;
+      const idx = [0, (sampleSize - 1) * 4, (sampleSize * (sampleSize - 1)) * 4, (sampleSize * sampleSize - 1) * 4];
+      return idx.every(
+        (i) => data[i + 3] >= 250 && data[i] <= 10 && data[i + 1] <= 10 && data[i + 2] <= 10,
       );
     } catch {
-      // Blocked canvas readback (e.g. strict privacy/Incognito fingerprinting protection) must not kill video.
       return false;
     }
   };
@@ -592,9 +551,8 @@
       loaded = true;
       video.autoplay = true;
       video.addEventListener("playing", onPlaying);
-      video.addEventListener("loadeddata", revealIfValidFrame);
-      video.addEventListener("canplay", revealIfValidFrame);
-      video.addEventListener("timeupdate", revealIfValidFrame);
+      video.addEventListener("loadeddata", revealIfValidFrame, { once: true });
+      video.addEventListener("canplay", revealIfValidFrame, { once: true });
       video.addEventListener("error", handleFailure, { once: true });
       video.src = webmSrc;
       try {
