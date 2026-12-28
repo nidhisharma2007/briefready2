@@ -19,20 +19,6 @@ html {
 #faq {
   scroll-margin-top: 24px;
 }
-.br-scroll-progress {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  z-index: 60;
-  background: linear-gradient(90deg, var(--br-ui-action), var(--br-ui-coral));
-  transform-origin: left center;
-  transform: scaleX(0);
-  pointer-events: none;
-  opacity: 0.92;
-  will-change: transform;
-}
 #how[tabindex="-1"]:focus:not(:focus-visible),
 #capabilities[tabindex="-1"]:focus:not(:focus-visible),
 #categories[tabindex="-1"]:focus:not(:focus-visible),
@@ -1003,7 +989,6 @@ html {
 .flow-node:hover {
   transform: translate3d(0, -2px, 0);
   border-color: var(--br-ui-action);
-  animation-play-state: paused;
 }
 .flow svg {
   color: var(--br-ui-action);
@@ -1290,8 +1275,8 @@ html {
   align-items: flex-start;
   text-align: left;
   padding: 28px 26px;
-  background: var(--br-ui-panel);
-  border: 1px solid var(--br-ui-line-soft);
+  background: var(--br-ui-white);
+  border: 1px solid #ebd2cf;
   border-radius: 16px;
   height: 100%;
   min-width: 0;
@@ -1303,15 +1288,15 @@ html {
 }
 #capabilities article:hover {
   transform: translate3d(0, -2px, 0);
-  border-color: #d4d4dc;
+  border-color: rgba(201, 42, 37, 0.35);
 }
 #capabilities article svg.lucide {
   width: 44px;
   height: 44px;
   padding: 10px;
   color: var(--br-ui-action);
-  background: var(--br-ui-white);
-  border: 1px solid var(--br-ui-line);
+  background: var(--br-ui-section);
+  border: 1px solid #f2dad8;
   border-radius: 11px;
   transition:
     border-color 220ms var(--br-ui-ease),
@@ -2099,7 +2084,6 @@ footer :focus-visible {
     animation: none !important;
     transform: none !important;
   }
-  .br-scroll-progress,
   .preview-tab-progress,
   .showcase::before,
   .br-spotlight-card::after {

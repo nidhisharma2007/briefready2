@@ -41,7 +41,7 @@
   registerGroup(".workflow-notes li", { kind: "card", base: 0, step: 28, cap: 120 });
   registerReveal(document.querySelector(".caption > a"), { kind: "fade", delay: 60 });
   registerReveal(document.querySelector("#capabilities .section-label"), { delay: 0 });
-  registerReveal(document.querySelector("#capabilities > h2"), { delay: 25 });
+  registerReveal(document.querySelector("#capabilities h2"), { delay: 25 });
   registerGroup("#capabilities article", { kind: "card", base: 0, step: 28, cap: 140 });
 
   registerReveal(document.querySelector("#tools .section-label"), { delay: 0 });
@@ -73,19 +73,13 @@
   let scrollHandler = null;
   let scrollRaf = 0;
   let lastDepthY = -1;
-  let lastProgress = -1;
-  let progressEl = null;
 
   const clearScrollDepth = () => {
     lastDepthY = -1;
-    lastProgress = -1;
     const arcs = document.querySelector(".br-noir-art-arcs");
     const glow = document.querySelector(".br-noir-art-glow");
     if (arcs) arcs.style.transform = "";
     if (glow) glow.style.transform = "";
-    if (progressEl) {
-      progressEl.style.transform = "scaleX(0)";
-    }
   };
 
   const cleanupScrollEffects = () => {
@@ -177,23 +171,9 @@
       spyObserver = null;
     }
 
-    // Subtle GPU-composited scroll progress hairline & hero ambient depth (zero layout shift)
-    progressEl = document.querySelector(".br-scroll-progress");
-    if (!progressEl) {
-      progressEl = document.createElement("div");
-      progressEl.className = "br-scroll-progress";
-      progressEl.setAttribute("aria-hidden", "true");
-      document.body.prepend(progressEl);
-    }
+    // Hero ambient depth (zero layout shift)
     const arcsEl = document.querySelector(".br-noir-art-arcs");
     const glowEl = document.querySelector(".br-noir-art-glow");
-    let cachedMaxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
-    const updateMaxScroll = () => {
-      cachedMaxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
-    };
-    window.addEventListener("resize", updateMaxScroll, { passive: true });
-    window.addEventListener("load", updateMaxScroll, { once: true });
-    document.addEventListener("toggle", updateMaxScroll, true);
     const applyDepth = () => {
       scrollRaf = 0;
       if (reducedMotion.matches) {
@@ -201,11 +181,6 @@
         return;
       }
       const rawY = Math.max(window.scrollY || window.pageYOffset || 0, 0);
-      const pct = Math.min(1, rawY / Math.max(cachedMaxScroll, 1));
-      if (progressEl && Math.abs(pct - lastProgress) > 0.001) {
-        lastProgress = pct;
-        progressEl.style.transform = `scaleX(${pct.toFixed(4)})`;
-      }
       if (rawY <= 720) {
         const y = Math.min(rawY, 700);
         if (y !== lastDepthY) {
@@ -224,9 +199,7 @@
     };
     window.addEventListener("scroll", scrollHandler, { passive: true });
     window.addEventListener("pageshow", () => {
-      updateMaxScroll();
       lastDepthY = -1;
-      lastProgress = -1;
       applyDepth();
     });
     window.addEventListener("pagehide", (evt) => {
@@ -235,8 +208,6 @@
         scrollRaf = 0;
       }
       if (!evt || !evt.persisted) {
-        window.removeEventListener("resize", updateMaxScroll);
-        document.removeEventListener("toggle", updateMaxScroll, true);
         cleanupScrollEffects();
       }
     });

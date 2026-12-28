@@ -182,7 +182,6 @@ let activeFilter = 0;
 let previewMounted = false;
 let showcaseVisible = false;
 let userPaused = false;
-let pointerInside = false;
 let focusInside = false;
 let tourTimer = null;
 let tourIndex = 0;
@@ -262,7 +261,6 @@ function scheduleNextTourStep() {
   if (
     reducedMotionQuery.matches ||
     userPaused ||
-    pointerInside ||
     focusInside ||
     !showcaseVisible ||
     document.visibilityState !== "visible"
@@ -376,14 +374,6 @@ function preview(tab = 1, selected = 0, opts = {}) {
 
 const howSection = $("#how");
 if (howSection) {
-  howSection.addEventListener("pointerenter", () => {
-    pointerInside = true;
-    stopTourTimer();
-  });
-  howSection.addEventListener("pointerleave", () => {
-    pointerInside = false;
-    scheduleNextTourStep();
-  });
   howSection.addEventListener("focusin", () => {
     focusInside = true;
     stopTourTimer();

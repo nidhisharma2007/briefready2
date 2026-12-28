@@ -60,11 +60,11 @@
 })();
 </script>
 <link rel="preload" href="/assets/images/BriefReady-Checklist.png" as="image">
-<link rel="stylesheet" href="/assets/css/landing.css?v=20261228-7">
+<link rel="stylesheet" href="/assets/css/landing.css?v=20261228-8">
 <script defer src="/assets/vendor/lucide.min.js"></script>
 <script defer src="/assets/js/base.js?v=20261228-3"></script>
-<script defer src="/assets/js/landing.js?v=20261228-5"></script>
-<script defer src="/assets/js/noir-motion.js?v=20261228-5"></script>
+<script defer src="/assets/js/landing.js?v=20261228-6"></script>
+<script defer src="/assets/js/noir-motion.js?v=20261228-6"></script>
 </head>
 <body class="br-noir-landing">
 <%
@@ -176,13 +176,14 @@ const faqs = [
 </div></div></div>
 <div class="caption"><ol class="workflow-notes" aria-label="Five stages of BriefReady"><% workflowStages.forEach(([num, stage, desc], idx) => { %><li><button type="button" class="workflow-stage-btn<%= idx === 1 ? ' is-current' : '' %>" data-stage-tab="<%= idx %>"><span class="workflow-num"><%= num %></span><div><strong><%= stage %></strong><p><%= desc %></p></div></button></li><% }); %></ol><a href="/workspace?demo=1">Explore the full Luna Studio demo <i data-lucide="arrow-up-right"></i></a></div>
 </section>
-<section class="block" id="capabilities">
+<section class="types" id="capabilities">
+<div class="block">
 <div class="section-label">Capabilities</div>
 <h2>From first message to final brief.</h2>
 <div class="row g-4 text-start">
 <% capabilities.forEach(([ico, t, info]) => { %>
 <div class="col-lg-4 col-sm-6"><article class="br-spotlight-card"><i data-lucide="<%= ico %>"></i><h3><%= t %></h3><p><%= info %></p></article></div><% }); %>
-</div></section>
+</div></div></section>
 <section class="br-tools-band" id="tools">
 <div class="block">
 <div class="section-label">Shared workspace tools</div>
