@@ -321,6 +321,23 @@ function normalizeCompareText(s) {
     .replace(/[\s.,;:!?“”"'`—–-]+/g, " ")
     .trim();
 }
+function originKindLabel(r) {
+  if (!r) return "";
+  if (r.manual || r.manual_confirmed || r.origin === "brief_edit" || r.origin === "conflict_resolution") {
+    return "User decision";
+  }
+  if (r.origin === "reply_approval" || r.approved) return "Client reply";
+  if (r.status === "inferred" && !(r.evidence || []).some((e) => !e.visual)) {
+    return "AI suggestion (unconfirmed)";
+  }
+  return r.status === "missing" ? "" : "Client statement";
+}
+function conflictStatusLabel(r) {
+  if (r.conflict_status === "awaiting_clarification" || r.asked_client) return "Awaiting client clarification";
+  if (r.conflict_status === "resolved" || r.resolved_conflict) return "Resolved";
+  if (r.conflict_status === "superseded") return "Superseded";
+  return "Unresolved";
+}
 function requirement(r, actions = true) {
   const vLabel =
     r.manual_confirmed
@@ -328,9 +345,11 @@ function requirement(r, actions = true) {
       : r.status === "missing"
         ? ""
         : verifLabels[r.verification_status] || "";
+  const originLbl = originKindLabel(r);
   // Avoid repeating conflictKindLabel in both badge and tag metadata
   const tags = [
     r.area,
+    originLbl,
     r.polarity === "optional" ? "Optional" : "",
     r.kept ? "Kept as possibility" : "",
     r.phase ? "Phase: " + r.phase : "",
@@ -389,16 +408,23 @@ function requirement(r, actions = true) {
       .filter((id) => id && id !== r.id)
       .map((id) => item(nodes(), id)?.title || item(p.analysis?.requirements || [], id)?.title)
       .filter(Boolean);
-    const sideBlock = (lbl, side) =>
-      side
-        ? `<div class="panel mb-2"><small><b>${lbl}</b> · ${esc(side.title)} (${esc(side.status)})${side.phase ? " · Phase: " + esc(side.phase) : ""}${side.role ? " · Role: " + esc(side.role) : ""}</small>${normalizeCompareText(side.description) !== normalizeCompareText(side.title) ? `<p class="preserve mb-1">${esc(side.description)}</p>` : ""}${sourceButtons(side.evidence || [], side.id || r.id)}</div>`
-        : "";
-    conflictSidesHtml = `<div class="mt-2">${sideBlock("Statement A", r.sides.a)}${sideBlock("Statement B", r.sides.b)}${r.incompatibility ? `<p><small><b>Incompatibility</b> · ${esc(r.incompatibility)}</small></p>` : ""}${affectedNames.length ? `<p><small><b>Affected items</b> · ${esc(affectedNames.join(", "))}</small></p>` : ""}</div>`;
+    const sideBlock = (lbl, side, sideKey) => {
+      if (!side) return "";
+      const recency =
+        r.newer_side === sideKey ? " · Newer" : r.newer_side && r.newer_side !== "unknown" ? " · Earlier" : "";
+      const appTag =
+        side.approved || (sideKey === "a" ? r.a_approved : r.b_approved) ? " · Previously approved" : "";
+      return `<div class="panel mb-2"><small><b>${lbl}</b> · ${esc(side.title)} (${esc(side.status)})${side.phase ? " · Phase: " + esc(side.phase) : ""}${side.role ? " · Role: " + esc(side.role) : ""}${esc(recency)}${esc(appTag)}</small>${normalizeCompareText(side.description) !== normalizeCompareText(side.title) ? `<p class="preserve mb-1">${esc(side.description)}</p>` : ""}${sourceButtons(side.evidence || [], side.id || r.id)}</div>`;
+    };
+    conflictSidesHtml = `<div class="mt-2"><p><small><b>Status</b> · ${esc(conflictStatusLabel(r))}</small></p>${sideBlock("Statement A", r.sides.a, "a")}${sideBlock("Statement B", r.sides.b, "b")}${r.incompatibility ? `<p><small><b>Why they conflict</b> · ${esc(r.incompatibility)}</small></p>` : ""}${affectedNames.length ? `<p><small><b>Affected items</b> · ${esc(affectedNames.join(", "))}</small></p>` : ""}</div>`;
   }
   const resolvedNote =
     r.resolved_conflict && r.resolution
       ? `<p><small><b>Resolution</b> · ${esc(r.resolution.label)} — ${esc(r.resolution.reason)}</small></p>`
       : "";
+  const legacyNote = r.legacy_exclusion_review
+    ? `<p><small><b>Needs review</b> · ${esc(r.review_reason || "Legacy exclusion lacks an explicit client negation — verify before treating as ruled out.")}</small></p>`
+    : "";
   const evidenceBtnsHtml = !conflictSidesHtml ? sourceButtons(r.evidence || [], r.id) : "";
   const detailsInner = [
     resolvedNote,
@@ -443,10 +469,10 @@ function requirement(r, actions = true) {
     quoteNorm !== descNorm &&
     quoteNorm !== normalizeCompareText(shortExplanation);
   const inlineQuoteHtml = showInlineQuote
-    ? `<blockquote class="req-quote"><span class="req-quote-src">${icon("quote")} ${esc(sourceName(item(p.sources, firstEvidence.source)))}</span><p class="preserve">${esc(quoteText.length > 260 ? quoteText.slice(0, 258).trim() + "…" : quoteText)}</p></blockquote>`
+    ? `<blockquote class="req-quote"><button type="button" class="linkish text-start w-100 p-0" data-act="source" data-id="${firstEvidenceIdx}" title="View highlighted source passage"><span class="req-quote-src">${icon("quote")} ${esc(sourceName(item(p.sources, firstEvidence.source)))}</span><p class="preserve mb-0">${esc(quoteText.length > 260 ? quoteText.slice(0, 258).trim() + "…" : quoteText)}</p></button></blockquote>`
     : "";
   return `<article class="panel req" data-reqid="${esc(r.id)}"><div class="bar req-head"><div class="req-meta">${badge(r.status, r.status === "conflicting" ? conflictKindLabel(r) : "")} ${tags ? `<small class="req-tags">${esc(tags)}</small>` : ""}</div>${headerTools}</div>
- <h3>${esc(r.title)}</h3>${descHtml}${inlineQuoteHtml}
+ <h3>${esc(r.title)}</h3>${legacyNote}${descHtml}${inlineQuoteHtml}
  ${conflictSidesHtml}
  ${showQuestion ? `<p class="req-question"><b>${esc(r.question)}</b></p>` : ""}
  ${detailsHtml}
@@ -582,7 +608,9 @@ function graphView() {
   const allNodes = nodes();
   const allEdges = dedupeEdges(p.analysis?.relationships || []);
   const inferredCount = allEdges.filter((e) => e.status === "inferred").length;
-  const conflictCount = allEdges.filter((e) => e.type === "conflict").length;
+  const conflictReqs = (p.analysis?.requirements || []).filter((r) => r.status === "conflicting");
+  const conflictEdgeCount = allEdges.filter((e) => e.type === "conflict").length;
+  const conflictCount = conflictReqs.length;
   const focused = focusedNodeId ? item(allNodes, focusedNodeId) : null;
   const isFs = typeof graphFullscreen !== "undefined" && graphFullscreen;
   const touchHint = isTouchGraphUI()
@@ -591,7 +619,8 @@ function graphView() {
   const focusBar = focused
     ? `<div class="bar mb-2"><small><b>Focused on:</b> ${esc(focused.title)} and direct connections</small>${button("focus-clear", "Show full overview", "maximize-2", "", "action tiny blue")}</div>`
     : "";
-  const countsBar = `<div class="bar graph-counts-bar mb-2"><small>${allNodes.length} items · ${allEdges.length} links · ${inferredCount} inferred · ${conflictCount} conflicts</small><small>${focused ? "Concentric ring around focused item" : touchHint}</small></div>`;
+  const conflictNote = conflictEdgeCount !== conflictCount ? ` (${conflictEdgeCount} conflict links)` : "";
+  const countsBar = `<div class="bar graph-counts-bar mb-2"><small>${allNodes.length} items · ${allEdges.length} links · ${inferredCount} inferred · ${conflictCount} conflict${conflictCount === 1 ? "" : "s"}${conflictNote}</small><small>${focused ? "Concentric ring around focused item" : touchHint}</small></div>`;
   const legendBar = listMode
     ? ""
     : `<div class="graph-legend" aria-label="Graph legend">
@@ -620,7 +649,6 @@ function graphView() {
     : `<div class="graph-tool-btns">${tool("zoom-in", "plus", "Zoom in")}${tool("zoom-out", "minus", "Zoom out")}${tool("fit", "maximize", "Fit graph")}${fsBtn}</div>`;
   const verifiedCount = allEdges.filter((e) => e.status === "confirmed").length;
   const depEdges = allEdges.filter((e) => e.type === "dependency" || e.type === "impact").slice(0, 3);
-  const conflictReqs = (p.analysis?.requirements || []).filter((r) => r.status === "conflicting");
   const relSummaryGrid = `<div class="ws-summary-grid cols-3" aria-label="Relationship summary">
     <section class="ws-summary-card">
       <div class="ws-card-head">${icon("git-fork")}<span>Connection types</span></div>
@@ -1092,6 +1120,14 @@ function questionStatusLabel(q) {
   if (q.status === "partial") return "Partially answered";
   return "Open";
 }
+const replyClassLabels = {
+  clearly_answers: "Clearly answers question",
+  partially_answers: "Partially answers question",
+  new_requirement: "New requirement",
+  changes_requirement: "Changes earlier requirement",
+  contradicts_decision: "Contradicts existing decision",
+  does_not_answer: "Does not answer question",
+};
 function renderProposalCard(c, inline = false) {
   const affectedNames = [
     c.before?.title || c.title,
@@ -1111,7 +1147,10 @@ function renderProposalCard(c, inline = false) {
     return `<article class="panel req"><small>pending (review paused) · ${esc(c.area)}</small><h4>${esc(c.title)}</h4><div class="actions mt-2">${button("resume-review", "Resume review", "eye", c.id, "action tiny")}</div></article>`;
   }
   const statusText = c.decision === "undone" ? "undone (not applied)" : c.decision;
-  return `<article class="${inline ? "panel mt-3" : "panel req"}" data-proposal="${esc(c.id)}"><small>${esc(statusText)} · ${esc(c.area)}${c.question_id ? " · linked inline answer" : ""}</small><h3>${esc(c.title)}</h3><p><b>Previous</b> · ${esc(c.before?.description || "Not specified")}</p><p><b>Proposed</b> · ${esc(c.description)} (${esc(c.status)})</p><p><b>Rationale</b> · ${esc(c.reason)}</p><p><b>Potential impact</b> · ${esc(c.impact)}</p><p><b>Affected</b> · ${esc(affectedNames)}</p>${sourceButtons(c.evidence ? [c.evidence] : [])}${actionsHtml}</article>`;
+  const clsText = c.reply_classification ? replyClassLabels[c.reply_classification] || c.reply_classification : "";
+  const briefSecs = Array.isArray(c.affected_sections) && c.affected_sections.length ? c.affected_sections.join(", ") : "";
+  const conflictFlag = c.conflict ? `<p><small class="conflicting"><b>Conflict alert</b> · This reply contradicts a settled requirement. Accepting replaces the earlier choice explicitly and records history.</small></p>` : "";
+  return `<article class="${inline ? "panel mt-3" : "panel req"}" data-proposal="${esc(c.id)}"><small>${esc(statusText)} · ${esc(c.area)}${clsText ? " · " + esc(clsText) : ""}${c.question_id ? " · linked inline answer" : ""}</small><h3>${esc(c.title)}</h3>${conflictFlag}<p><b>Previous</b> · ${esc(c.before?.description || "Not specified")}</p><p><b>Proposed</b> · ${esc(c.description)} (${esc(c.status)})</p><p><b>Rationale</b> · ${esc(c.reason)}</p><p><b>Potential impact</b> · ${esc(c.impact)}</p><p><b>Affected items</b> · ${esc(affectedNames)}${briefSecs ? `<br><b>Brief sections</b> · ${esc(briefSecs)}` : ""}</p>${sourceButtons(c.evidence ? [c.evidence] : [])}${actionsHtml}</article>`;
 }
 function clarifyView() {
   let changes = p.changes.slice().reverse();
@@ -1148,11 +1187,14 @@ function clarifyView() {
           </section>
         </div>`
       : "";
+  const clarifyActions =
+    button("copy-questions", "Copy all", "copy") +
+    (answeredCount > 0 ? " " + button("reopen-all", "Reopen all", "rotate-ccw", "", "minor") : "");
   return (
     heading(
       "Client clarification",
       "Review the client’s reply before applying any changes.",
-      button("copy-questions", "Copy all", "copy"),
+      clarifyActions,
     ) +
     clarifySummary +
     `<section class="panel clarify-reply-panel"><div class="bar clarify-reply-head"><h3>Client reply</h3><small>Changes are proposed for review before updating the brief</small></div>${composer(true)}</section>
@@ -1205,9 +1247,19 @@ function clarifyView() {
                )
                .join("")}</div></details>`
            : "";
+       const choicesHtml =
+         Array.isArray(q.answer_choices) && q.answer_choices.length
+           ? `<div class="actions q-choice-chips mb-2" role="group" aria-label="Suggested answer options">${q.answer_choices
+               .map(
+                 (choice) =>
+                   `<button type="button" class="minor" data-act="pick-choice" data-id="${esc(q.id)}" data-choice="${esc(choice)}">${esc(choice)}</button>`,
+               )
+               .join("")}</div>`
+           : "";
        const inlineEditorHtml = isExpanded
          ? `<div class="panel q-inline-editor mt-3" data-inline-editor="${esc(q.id)}">
  <label class="field" for="ans_${esc(q.id)}">Your answer<small class="q-editor-question">Automatically paired with: “${esc(q.text)}”</small>
+ ${choicesHtml}
  <textarea id="ans_${esc(q.id)}" data-answer="${esc(q.id)}" rows="3" maxlength="4000"${errMsg ? ` aria-invalid="true" aria-describedby="ans_err_${esc(q.id)}"` : ""} placeholder="Enter the client's answer (e.g. 20 January 2027, ₹35,000, or a follow-up detail)">${esc(draftVal)}</textarea></label>
  ${errMsg ? `<div id="ans_err_${esc(q.id)}" class="issue q-inline-error" role="alert">${esc(errMsg)}</div>` : ""}
  <small class="q-editor-note">${linkedReq ? "Linked to " + esc(linkedReq.title) + " · " : ""}Changes are proposed for your approval before updating the brief.</small>
@@ -1226,8 +1278,12 @@ function clarifyView() {
              : q.last_decision === "undone"
                ? "Last proposal undone"
                : "";
+       const impactTagsHtml =
+         Array.isArray(q.impact_tags) && q.impact_tags.length
+           ? q.impact_tags.map((t) => `<small class="q-linked">${esc(t)}</small>`).join("")
+           : "";
        const priorityKey = String(q.priority || "medium").toLowerCase();
-       return `<article class="panel req q-card" data-qid="${esc(q.id)}"><div class="q-meta"><span class="q-priority priority-${esc(priorityKey)}">${esc(q.priority)} priority</span><span class="q-status status-${esc(q.status)}">${esc(statusLbl)}</span>${linkedReq ? `<small class="q-linked">${esc(linkedReq.title)}</small>` : ""}${decisionNote ? `<small class="q-decision">${esc(decisionNote)}</small>` : ""}</div><h3 class="q-title">${esc(q.text)}</h3><p class="q-reason">${esc(q.reason)}</p>${closedHint}${followUpHtml}${answerHistoryHtml}${inlineEditorHtml}${pendingHtml}<div class="q-actions"><div class="q-actions-primary">${answerBtn}${button("answered", isClosed ? "Reopen" : "Mark answered", "check", q.id)}</div><div class="q-actions-secondary">${button("simplify", "Simplify", "", q.id, "minor")}${tool("edit-q", "pencil", "Edit question", q.id)}${tool("copy-q", "copy", "Copy question", q.id)}${tool("regenerate", "refresh-cw", "Regenerate question", q.id)}</div><div class="q-actions-danger">${button("remove-q", "", "trash-2", q.id, "tool tool-danger", "Remove question")}</div></div></article>`;
+       return `<article class="panel req q-card" data-qid="${esc(q.id)}"><div class="q-meta"><span class="q-priority priority-${esc(priorityKey)}">${esc(q.priority)} priority</span><span class="q-status status-${esc(q.status)}">${esc(statusLbl)}</span>${linkedReq ? `<small class="q-linked">${esc(linkedReq.title)}</small>` : ""}${impactTagsHtml}${decisionNote ? `<small class="q-decision">${esc(decisionNote)}</small>` : ""}</div><h3 class="q-title">${esc(q.text)}</h3><p class="q-reason">${esc(q.reason)}</p>${closedHint}${followUpHtml}${answerHistoryHtml}${inlineEditorHtml}${pendingHtml}<div class="q-actions"><div class="q-actions-primary">${answerBtn}${button("answered", isClosed ? "Reopen" : "Mark answered", "check", q.id)}</div><div class="q-actions-secondary">${button("simplify", "Simplify", "", q.id, "minor")}${tool("edit-q", "pencil", "Edit question", q.id)}${tool("copy-q", "copy", "Copy question", q.id)}${tool("regenerate", "refresh-cw", "Regenerate question", q.id)}</div><div class="q-actions-danger">${button("remove-q", "", "trash-2", q.id, "tool tool-danger", "Remove question")}</div></div></article>`;
      })
      .join("") || '<div class="panel empty">No questions to resolve.</div>'
  }`
@@ -1417,9 +1473,14 @@ function briefView(preview = false, snapshot = null) {
       : "";
   const previewExtra = preview ? pendingPreviewHtml + checklist(true) : "";
   const isDraftDoc = preview && snapshot ? snapshot.draft : hasDraftIssues;
+  const previewWarnBanner =
+    preview && snapshot?.draft
+      ? `<div class="banner warn mb-3">DRAFT — ${snapshot.draft_info?.issue_count || 0} open check(s) remain. Pending items are listed separately from agreed commitments.</div>`
+      : "";
   return (
     toolbar +
     draftBanner +
+    previewWarnBanner +
     controls +
     `<div class="paper brief-paper ${notes ? "notes-pane" : ""}"><div class="paperhead"><img width="22" height="22" src="${assetsHref}images/mark.svg" alt="">BriefReady <small>${notes ? "Project notes" : isDraftDoc ? "Draft project brief" : "Project brief"}</small></div>${sectionsHTML || "<p>There are no supporting notes yet.</p>"}${previewExtra}</div>`
   );

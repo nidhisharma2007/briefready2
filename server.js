@@ -34,6 +34,7 @@ import {
   getFile,
   getOrCreateSession,
   getProject,
+  getProjectRev,
   hasSession,
   listRecentProjects,
   now,
@@ -51,6 +52,7 @@ import {
   getImpactPreview,
   helperHybrid,
   planConflictResolution,
+  preservesQuestionMeaning,
   projectAnalysis,
   projectAnalysisHybrid,
   proposalsHybrid,
@@ -59,7 +61,9 @@ import {
   recordDeliverableHistory,
   redoHistoryEntry,
   refresh,
+  reopenAllQuestions,
   resolveConflict,
+  simplifyQuestionSafely,
   submitQuestionAnswerHybrid,
   undoHistoryEntry,
   updateQuestionStatus,
@@ -347,7 +351,13 @@ api.post("/settings/test-connection", async (_req, res, next) => {
   try {
     const result = await testConnection();
     const status = statusPayload();
-    res.json({ ...status, models: result.models || [] });
+    res.json({
+      ...status,
+      models: result.models || [],
+      test_ok: Boolean(result.ok),
+      test_code: result.code || "",
+      test_reason: result.reason || "",
+    });
   } catch (err) {
     next(err);
   }
@@ -529,7 +539,16 @@ api.delete("/projects/:pid/attachments/:aid", (req, res) => {
 api.post("/projects/:pid/analyse", async (req, res, next) => {
   try {
     const p = loadProject(req);
-    await projectAnalysisHybrid(p);
+    const outcome = await projectAnalysisHybrid(p, {
+      getLatestRev: () => getProjectRev(req.briefSession.guest, req.params.pid),
+    });
+    if (outcome?.skipped_stale) {
+      throw new Problem(
+        "Project changed while analysis was running. Reload and retry.",
+        "CONFLICT",
+        409,
+      );
+    }
     res.json(saveProject(req.briefSession.guest, p));
   } catch (err) {
     next(err);
@@ -591,6 +610,13 @@ api.post("/projects/:pid/history/:hid/redo", (req, res) => {
   });
 });
 
+api.post("/projects/:pid/questions/reopen-all", (req, res) => {
+  const p = loadProject(req, true);
+  const reopened_count = reopenAllQuestions(p);
+  const saved = saveProject(req.briefSession.guest, p);
+  res.json({ ...saved, reopened_count });
+});
+
 const handleQuestion = async (req, res, next) => {
   try {
     const p = loadProject(req, true);
@@ -606,15 +632,16 @@ const handleQuestion = async (req, res, next) => {
       let updatedText = "";
       if (canTryGemini(p)) {
         const aiResult = await rewriteQuestionWithGemini(q.text, r, op);
-        if (aiResult.ok) updatedText = aiResult.text;
+        if (aiResult.ok && preservesQuestionMeaning(q.text, aiResult.text)) {
+          updatedText = aiResult.text;
+        }
       }
       if (!updatedText) {
-        updatedText =
-          op === "simplify"
-            ? `Can you clarify ${r.title.toLowerCase()}?`
-            : q.text !== q.original
-              ? q.original
-              : `What should we agree on for ${r.title.toLowerCase()}?`;
+        if (op === "regenerate" && q.text !== q.original && q.original) {
+          updatedText = q.original;
+        } else {
+          updatedText = simplifyQuestionSafely(q.text, r, op);
+        }
       }
       q.text = updatedText;
     }

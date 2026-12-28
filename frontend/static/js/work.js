@@ -683,7 +683,7 @@ function openSource(s, e = {}, candidateIdx = null) {
           .join("")}</div></div>`
       : "";
   const reqSummary = linkedReq
-    ? `<div class="panel mb-3"><small><b>Requirement</b> · ${esc(linkedReq.title)} (${esc(linkedReq.status)})</small>${linkedReq.reason ? `<p><small>${esc(linkedReq.reason)}</small></p>` : ""}</div>`
+    ? `<div class="panel mb-3"><small><b>Requirement</b> · ${esc(linkedReq.title)} (${esc(linkedReq.status)})${linkedReq.edit_support?.status ? " · Edit check: " + esc(linkedReq.edit_support.status) : ""}</small>${linkedReq.reason ? `<p><small>${esc(linkedReq.reason)}</small></p>` : ""}${linkedReq.edit_support?.reason ? `<p><small><b>Supported vs edited:</b> ${esc(linkedReq.edit_support.reason)}</small></p>` : ""}${linkedReq.original_wording && linkedReq.original_wording !== linkedReq.description ? `<p><small><b>Original quote wording:</b> “${esc(linkedReq.original_wording)}”</small></p>` : ""}</div>`
     : "";
   modal(
     sourceName(s) + (loc ? " · " + loc : ""),
@@ -851,12 +851,44 @@ async function assistant(reuseSuggestions = false) {
   if (ta) ta.oninput = (e) => (drafts.assistant = e.target.value);
 }
 async function upload(files, reply) {
+  const allowedExts = new Set(
+    (statusInfo?.attachments || [".txt", ".md", ".pdf", ".docx"]).map((x) =>
+      String(x).toLowerCase().replace(/^\./, ""),
+    ),
+  );
+  const maxMb = Number(statusInfo?.max_mb || 15);
+  const maxBytes = maxMb * 1024 * 1024;
+  const errors = [];
+  let uploadedCount = 0;
   for (const file of files) {
-    const body = new FormData();
-    body.append("file", file);
-    body.append("reply", String(reply));
-    activity("Uploading…");
-    await mutate("/attachments", body);
+    const rawName = String(file?.name || "file");
+    const ext = rawName.includes(".") ? rawName.split(".").pop().toLowerCase() : "";
+    if (!allowedExts.has(ext)) {
+      errors.push(`${rawName}: unsupported file type (.${ext || "unknown"}). Use TXT, MD, text-based PDF, or DOCX.`);
+      continue;
+    }
+    if (!file.size || file.size <= 0) {
+      errors.push(`${rawName}: file is empty.`);
+      continue;
+    }
+    if (file.size > maxBytes) {
+      errors.push(`${rawName}: exceeds the ${maxMb} MB file size limit.`);
+      continue;
+    }
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("reply", String(reply));
+      activity(`Uploading ${rawName}…`);
+      await mutate("/attachments", body);
+      uploadedCount++;
+    } catch (err) {
+      errors.push(`${rawName}: ${err?.message || "upload failed"}`);
+    }
+  }
+  if (errors.length) {
+    const prefix = uploadedCount > 0 ? `Uploaded ${uploadedCount} file(s). Skipped: ` : "";
+    notify(prefix + errors.join(" · "), true);
   }
 }
 async function record(id) {
@@ -1174,9 +1206,9 @@ async function action(act, id) {
       settings();
       $("#modal").insertAdjacentHTML(
         "afterbegin",
-        statusInfo.mode !== "gemini"
-          ? "<b>Local rules mode active.</b>"
-          : '<b class="confirmed">Connection verified</b>',
+        statusInfo.test_ok === true || (statusInfo.test_ok === undefined && statusInfo.mode === "gemini")
+          ? '<b class="confirmed">Connection verified</b>'
+          : `<b>${esc(statusInfo.test_reason || "Local rules mode active.")}</b>`,
       );
       break;
     case "assistant":
@@ -1570,10 +1602,20 @@ async function action(act, id) {
         if (/\b(?:prepaid|advance|pay online)\b/i.test(desc)) return "Require online prepayment";
         return `Keep ${title}`;
       };
-      const sidesHtml = `<div class="panel mb-3"><small><b>${esc(kindLabel)}</b></small>${c.incompatibility ? `<p><small>${esc(c.incompatibility)}</small></p>` : ""}${sideA ? `<p class="mb-1"><b>Statement A:</b> ${esc(sideA.title)} — ${esc(sideA.description)}</p>${sourceButtons(sideA.evidence || [], sideA.id || c.id)}` : ""}${sideB ? `<p class="mb-1 mt-2"><b>Statement B:</b> ${esc(sideB.title)} — ${esc(sideB.description)}</p>${sourceButtons(sideB.evidence || [], sideB.id || c.id)}` : ""}</div>`;
+      const cStatus =
+        c.conflict_status === "awaiting_clarification" || c.asked_client
+          ? "Awaiting client clarification"
+          : c.conflict_status === "resolved"
+            ? "Resolved"
+            : "Unresolved";
+      const recencyA = c.newer_side === "a" ? " (Later)" : c.newer_side === "b" ? " (Earlier)" : "";
+      const recencyB = c.newer_side === "b" ? " (Later)" : c.newer_side === "a" ? " (Earlier)" : "";
+      const appA = sideA?.approved || c.a_approved ? " · Previously approved" : "";
+      const appB = sideB?.approved || c.b_approved ? " · Previously approved" : "";
+      const sidesHtml = `<div class="panel mb-3"><small><b>${esc(kindLabel)}</b> · ${esc(cStatus)}</small>${c.incompatibility ? `<p><small>${esc(c.incompatibility)}</small></p>` : ""}${sideA ? `<p class="mb-1"><b>Statement A${esc(recencyA)}:</b> ${esc(sideA.title)} — ${esc(sideA.description)}${esc(appA)}</p>${sourceButtons(sideA.evidence || [], sideA.id || c.id)}` : ""}${sideB ? `<p class="mb-1 mt-2"><b>Statement B${esc(recencyB)}:</b> ${esc(sideB.title)} — ${esc(sideB.description)}${esc(appB)}</p>${sourceButtons(sideB.evidence || [], sideB.id || c.id)}` : ""}</div>`;
       const choicesHtml = `<fieldset class="mb-3"><legend>Choose how to resolve</legend>
- ${sideA ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_a" checked> <span data-side-label="a">Keep A — ${esc(clientSideLabel(sideA))}</span></label>` : ""}
- ${sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_b"${!sideA ? " checked" : ""}> <span data-side-label="b">Keep B — ${esc(clientSideLabel(sideB))}</span></label>` : ""}
+ ${sideA ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_a" checked> <span data-side-label="a">Keep A${esc(recencyA)} — ${esc(clientSideLabel(sideA))}</span></label>` : ""}
+ ${sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_b"${!sideA ? " checked" : ""}> <span data-side-label="b">Keep B${esc(recencyB)} — ${esc(clientSideLabel(sideB))}</span></label>` : ""}
  ${sideA && sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="split_context"> Apply to different phases or roles</label>` : ""}
  <label class="d-block mb-1"><input type="radio" name="action" value="custom"${!sideA && !sideB ? " checked" : ""}> Enter custom resolution</label>
  <label class="d-block mb-1"><input type="radio" name="action" value="ask_client"> Ask client (keep conflict open)</label>
@@ -1898,11 +1940,39 @@ async function action(act, id) {
     case "accept":
     case "reject": {
       hiddenReviewProposals.delete(id);
-      const res = await mutate(
-        "/changes/" + id + "/" + (act === "accept" ? "approve" : "reject"),
-      );
-      if (act === "reject") notify("Change rejected");
-      else if (res && !res.last_change?.history_id) notify("Project updated");
+      try {
+        const res = await mutate(
+          "/changes/" + id + "/" + (act === "accept" ? "approve" : "reject"),
+        );
+        if (act === "reject") notify("Change rejected");
+        else if (res && !res.last_change?.history_id) notify("Project updated");
+      } catch (err) {
+        if (act === "accept" && err?.code === "CONFLICT" && err?.details?.stale) {
+          const d = err.details;
+          modal(
+            "Proposal is out of date",
+            `<p>${esc(err.message)}</p>` +
+              `<div class="panel mb-2"><small class="muted">When proposal was created</small><p>${esc(d.expected_before?.description || "Not present")}</p></div>` +
+              `<div class="panel mb-2"><small class="muted">Current committed wording</small><p>${esc(d.current?.description || "Removed")}</p></div>` +
+              `<div class="panel mb-3"><small class="muted">Proposed update</small><p>${esc(d.proposed?.description || "")}</p></div>` +
+              `<div class="actions justify-content-end">${button("close", "Cancel")}<button type="button" class="action tiny" id="stale-refresh">Reload project</button><button type="button" class="action tiny blue" id="stale-reject">Reject stale proposal</button></div>`,
+            null,
+          );
+          $("#stale-refresh")?.addEventListener("click", () => {
+            dialog.close();
+            perform(() => open(p.id, tab));
+          });
+          $("#stale-reject")?.addEventListener("click", () => {
+            dialog.close();
+            perform(async () => {
+              await mutate("/changes/" + id + "/reject");
+              notify("Stale proposal rejected");
+            });
+          });
+          return;
+        }
+        throw err;
+      }
       break;
     }
     case "edit-change": {
@@ -1911,9 +1981,37 @@ async function action(act, id) {
       form(
         "Edit proposal",
         field("description", "Proposed information", c.description, true),
-        (v) => {
+        async (v) => {
           hiddenReviewProposals.delete(id);
-          return mutate("/changes/" + id + "/approve", v);
+          try {
+            return await mutate("/changes/" + id + "/approve", v);
+          } catch (err) {
+            if (err?.code === "CONFLICT" && err?.details?.stale) {
+              const d = err.details;
+              modal(
+                "Proposal is out of date",
+                `<p>${esc(err.message)}</p>` +
+                  `<div class="panel mb-2"><small class="muted">When proposal was created</small><p>${esc(d.expected_before?.description || "Not present")}</p></div>` +
+                  `<div class="panel mb-2"><small class="muted">Current committed wording</small><p>${esc(d.current?.description || "Removed")}</p></div>` +
+                  `<div class="panel mb-3"><small class="muted">Your edited update</small><p>${esc(v.description || d.proposed?.description || "")}</p></div>` +
+                  `<div class="actions justify-content-end">${button("close", "Cancel")}<button type="button" class="action tiny" id="stale-refresh">Reload project</button><button type="button" class="action tiny blue" id="stale-reject">Reject stale proposal</button></div>`,
+                null,
+              );
+              $("#stale-refresh")?.addEventListener("click", () => {
+                dialog.close();
+                perform(() => open(p.id, tab));
+              });
+              $("#stale-reject")?.addEventListener("click", () => {
+                dialog.close();
+                perform(async () => {
+                  await mutate("/changes/" + id + "/reject");
+                  notify("Stale proposal rejected");
+                });
+              });
+              return;
+            }
+            throw err;
+          }
         },
         "Edit and accept",
       );
@@ -1927,6 +2025,34 @@ async function action(act, id) {
           .join("\n"),
       );
       break;
+    case "reopen-all":
+      form(
+        "Reopen all closed questions",
+        "<p>This reopens all answered and manually closed questions for follow-up. All earlier answers, history, and approved decisions will remain preserved.</p>",
+        async () => {
+          const res = await change("/questions/reopen-all", {});
+          notify(
+            res?.reopened_count
+              ? `Reopened ${res.reopened_count} question(s); history and approvals kept.`
+              : "No closed questions to reopen.",
+          );
+        },
+        "Reopen all",
+      );
+      break;
+    case "pick-choice": {
+      const choiceText = btn.dataset.choice || "";
+      if (!choiceText || !id) break;
+      drafts["q_" + id] = choiceText;
+      const ta = content.querySelector(`textarea[data-answer="${CSS.escape(id)}"]`);
+      if (ta) {
+        ta.value = choiceText;
+        ta.focus({ preventScroll: true });
+      }
+      const saveBtn = content.querySelector(`[data-act="save-answer"][data-id="${CSS.escape(id)}"]`);
+      if (saveBtn) saveBtn.disabled = !choiceText.trim();
+      break;
+    }
     case "copy-q":
       if (q) await copyText(q.text);
       break;

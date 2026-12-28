@@ -333,8 +333,11 @@ test("[05]/[06]/[07] Live HTTP smoke: inline answer endpoint, manual closure 422
     body: JSON.stringify({ text: "Build a dental clinic booking website for patients in Pune. Include services and contact details." }),
   });
   const analysed = await (await fetch(`${base}/api/projects/${pid}/analyse`, { method: "POST", headers, body: JSON.stringify({}) })).json();
-  const openQ = (analysed.questions || []).find((q) => q.status === "open");
+  const budgetQ = (analysed.questions || []).find((q) => q.status === "open" && q.related === "gap_budget");
+  const timelineQ = (analysed.questions || []).find((q) => q.status === "open" && q.related === "gap_timeline");
+  const openQ = budgetQ || (analysed.questions || []).find((q) => q.status === "open");
   assert.ok(openQ, "Expected an open question");
+  assert.ok(timelineQ, "Expected an open timeline question");
 
   // 1. Empty inline answer -> 422
   const emptyRes = await fetch(`${base}/api/projects/${pid}/questions/${openQ.id}/answer`, {
@@ -363,8 +366,21 @@ test("[05]/[06]/[07] Live HTTP smoke: inline answer endpoint, manual closure 422
   assert.equal(hindiData.answer_result.kind, "uncertain");
   assert.equal(hindiData.answer_result.proposal_created, false);
 
-  // 4. Clear inline answer -> 200, creates pending proposal linked to exact question
-  const clearRes = await fetch(`${base}/api/projects/${pid}/questions/${openQ.id}/answer`, {
+  // 3b. Off-topic date pasted into budget question -> 200, does_not_answer, no bogus proposal
+  if (budgetQ) {
+    const offRes = await fetch(`${base}/api/projects/${pid}/questions/${budgetQ.id}/answer`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text: "20 January 2027" }),
+    });
+    assert.equal(offRes.status, 200);
+    const offData = await offRes.json();
+    assert.equal(offData.answer_result.kind, "does_not_answer");
+    assert.equal(offData.answer_result.proposal_created, false);
+  }
+
+  // 4. Clear inline answer to timeline question -> 200, creates pending proposal linked to exact question
+  const clearRes = await fetch(`${base}/api/projects/${pid}/questions/${timelineQ.id}/answer`, {
     method: "POST",
     headers,
     body: JSON.stringify({ text: "20 January 2027" }),
@@ -372,7 +388,7 @@ test("[05]/[06]/[07] Live HTTP smoke: inline answer endpoint, manual closure 422
   assert.equal(clearRes.status, 200);
   const clearData = await clearRes.json();
   assert.equal(clearData.answer_result.proposal_created, true);
-  assert.equal(clearData.answer_result.proposals[0].question_id, openQ.id);
+  assert.equal(clearData.answer_result.proposals[0].question_id, timelineQ.id);
 
   // 5. Check brief endpoint returns rich validator fields
   const checkData = await (await fetch(`${base}/api/projects/${pid}/brief/check`, { headers: { Cookie: cookie } })).json();
