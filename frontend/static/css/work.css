@@ -118,6 +118,7 @@ body.drawer-open {
   z-index: 8;
   border-right: 1px solid var(--br-ui-line);
   overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 #rail .bar {
   height: 68px;
@@ -854,7 +855,10 @@ progress::-moz-progress-bar {
 .thread,
 .chat {
   max-height: 48vh;
+  max-height: 48dvh;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   margin-bottom: 18px;
 }
 .message {
@@ -1652,8 +1656,10 @@ dialog h3,
   color: #323238;
   font-size: 13px;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   max-height: 160px;
   overflow: auto;
+  overscroll-behavior: contain;
   transition: background-color 0.16s var(--br-ui-ease);
 }
 .proof span {
@@ -1921,6 +1927,8 @@ dialog {
   border: 1px solid var(--br-ui-line);
   padding: 0;
   border-radius: 16px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   box-shadow: 0 20px 56px rgba(17, 17, 19, 0.22);
 }
 dialog[open] {
@@ -1928,6 +1936,8 @@ dialog[open] {
 }
 dialog::backdrop {
   background: rgba(17, 17, 19, 0.56);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 dialog[open]::backdrop {
   animation: br-backdrop-in var(--dur-dd) var(--br-ui-ease);

@@ -46,7 +46,8 @@ const icons = (root) => {
         if (extraClass) {
           clone.setAttribute("class", "lucide lucide-" + raw + " " + extraClass);
         }
-        el.replaceWith(clone);
+        if (typeof el.replaceWith === "function") el.replaceWith(clone);
+        else if (el.parentNode) el.parentNode.replaceChild(clone, el);
       }
       if (!missed) return;
     }
@@ -115,7 +116,7 @@ function clientHeaders(extra = {}) {
   if (isInFrame()) headers["X-BR-Frame"] = "1";
   return headers;
 }
-async function api(path, method = "GET", body, rev, retried = false) {
+async function api(path, method = "GET", body, rev, retried = false, timeoutMs = 25000) {
   const tokenEl = $("meta[name=csrf-token]");
   const sentToken = tokenEl?.content || "";
   const headers = clientHeaders();
@@ -125,16 +126,38 @@ async function api(path, method = "GET", body, rev, retried = false) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(payload);
   }
+  const hasAbort = typeof AbortController === "function";
+  const controller = hasAbort ? new AbortController() : null;
+  let timedOut = false;
+  const reqTimeout =
+    controller && timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          try {
+            controller.abort();
+          } catch {
+            /* noop */
+          }
+        }, timeoutMs)
+      : null;
   let response;
   try {
-    response = await requestApi(path, {
+    const fetchOpts = {
       method,
       headers,
       body: payload,
       credentials: "same-origin",
-    });
+    };
+    if (controller) fetchOpts.signal = controller.signal;
+    response = await requestApi(path, fetchOpts);
   } catch {
-    throw Error("Connection interrupted. Your input is still here. Try again.");
+    throw Error(
+      timedOut
+        ? "Request timed out. Your input is still here. Try again."
+        : "Connection interrupted. Your input is still here. Try again.",
+    );
+  } finally {
+    if (reqTimeout) clearTimeout(reqTimeout);
   }
   const freshToken = syncCsrfFromResponse(response);
   if (
@@ -206,67 +229,76 @@ window.addEventListener("pageshow", (evt) => {
       prev.cancel();
       active.delete(details);
     }
-    const isClosing = details.open && !details.classList.contains("br-details-closing");
-    const cs = getComputedStyle(details);
-    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    const startHeight = details.offsetHeight;
-    details.style.overflow = "hidden";
-    if (isClosing) {
-      details.classList.add("br-details-closing");
-      const endHeight = summary.offsetHeight + padY;
-      const bodyEls = Array.from(details.children).filter((el) => el !== summary);
-      bodyEls.forEach((el) => {
-        el.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 150,
-          easing: "ease-out",
-          fill: "none",
+    try {
+      const isClosing = details.open && !details.classList.contains("br-details-closing");
+      const cs = getComputedStyle(details);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const startHeight = details.offsetHeight;
+      details.style.overflow = "hidden";
+      if (isClosing) {
+        details.classList.add("br-details-closing");
+        const endHeight = summary.offsetHeight + padY;
+        const bodyEls = Array.from(details.children).filter((el) => el !== summary);
+        bodyEls.forEach((el) => {
+          if (typeof el.animate === "function") {
+            el.animate([{ opacity: 1 }, { opacity: 0 }], {
+              duration: 150,
+              easing: "ease-out",
+              fill: "none",
+            });
+          }
         });
-      });
-      const anim = details.animate(
-        [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
-        { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-      );
-      active.set(details, anim);
-      anim.onfinish = () => {
-        details.open = false;
-        clearInline(details);
-        active.delete(details);
-      };
-      anim.oncancel = () => {
-        clearInline(details);
-      };
-    } else {
-      const wasOpen = details.open;
-      details.open = true;
-      details.classList.remove("br-details-closing");
-      const endHeight = details.scrollHeight;
-      const fromHeight = wasOpen ? startHeight : summary.offsetHeight + padY;
-      if (endHeight <= fromHeight + 1) {
-        clearInline(details);
-        return;
-      }
-      const bodyEls = Array.from(details.children).filter((el) => el !== summary);
-      bodyEls.forEach((el) => {
-        el.animate(
-          [
-            { opacity: 0, transform: "translate3d(0, -4px, 0)" },
-            { opacity: 1, transform: "translate3d(0, 0, 0)" },
-          ],
-          { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "none" },
+        const anim = details.animate(
+          [{ height: `${startHeight}px` }, { height: `${endHeight}px` }],
+          { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
         );
-      });
-      const anim = details.animate(
-        [{ height: `${fromHeight}px` }, { height: `${endHeight}px` }],
-        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-      );
-      active.set(details, anim);
-      anim.onfinish = () => {
-        clearInline(details);
-        active.delete(details);
-      };
-      anim.oncancel = () => {
-        clearInline(details);
-      };
+        active.set(details, anim);
+        anim.onfinish = () => {
+          details.open = false;
+          clearInline(details);
+          active.delete(details);
+        };
+        anim.oncancel = () => {
+          clearInline(details);
+        };
+      } else {
+        const wasOpen = details.open;
+        details.open = true;
+        details.classList.remove("br-details-closing");
+        const endHeight = details.scrollHeight;
+        const fromHeight = wasOpen ? startHeight : summary.offsetHeight + padY;
+        if (endHeight <= fromHeight + 1) {
+          clearInline(details);
+          return;
+        }
+        const bodyEls = Array.from(details.children).filter((el) => el !== summary);
+        bodyEls.forEach((el) => {
+          if (typeof el.animate === "function") {
+            el.animate(
+              [
+                { opacity: 0, transform: "translate3d(0, -4px, 0)" },
+                { opacity: 1, transform: "translate3d(0, 0, 0)" },
+              ],
+              { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "none" },
+            );
+          }
+        });
+        const anim = details.animate(
+          [{ height: `${fromHeight}px` }, { height: `${endHeight}px` }],
+          { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+        active.set(details, anim);
+        anim.onfinish = () => {
+          clearInline(details);
+          active.delete(details);
+        };
+        anim.oncancel = () => {
+          clearInline(details);
+        };
+      }
+    } catch {
+      details.open = !details.open;
+      clearInline(details);
     }
   });
 })();

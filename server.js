@@ -675,7 +675,14 @@ api.post("/projects/:pid/clarifications", async (req, res, next) => {
   try {
     const p = loadProject(req, true);
     const inp = requireObjectBody(req);
-    const sources = (p.sources || []).filter((s) => s.reply && !s.submitted && !s.removed);
+    const pendingReplies = (p.sources || []).filter((s) => s.reply && !s.submitted && !s.removed);
+    if (inp.question_id && inp.text && pendingReplies.length === 0) {
+      const q = findById(p.questions, inp.question_id);
+      const answer_result = await submitQuestionAnswerHybrid(p, q, inp.text);
+      const saved = saveProject(req.briefSession.guest, p);
+      return res.json({ ...saved, answer_result });
+    }
+    const sources = [...pendingReplies];
     if (inp.text) {
       const meta = { reply: true };
       if (inp.question_id) {
@@ -687,8 +694,9 @@ api.post("/projects/:pid/clarifications", async (req, res, next) => {
       }
       sources.push(addMessage(p, inp.text, "client reply", meta));
     }
-    await proposalsHybrid(p, sources);
-    res.json(saveProject(req.briefSession.guest, p));
+    const created = await proposalsHybrid(p, sources);
+    const saved = saveProject(req.briefSession.guest, p);
+    res.json(inp.question_id ? { ...saved, answer_result: { proposal_created: created.length > 0, proposals: created, reply_classification: created[0]?.reply_classification || "does_not_answer" } } : saved);
   } catch (err) {
     next(err);
   }

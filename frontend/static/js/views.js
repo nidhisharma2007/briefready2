@@ -1126,7 +1126,7 @@ const replyClassLabels = {
   new_requirement: "New requirement",
   changes_requirement: "Changes earlier requirement",
   contradicts_decision: "Contradicts existing decision",
-  does_not_answer: "Does not answer question",
+  does_not_answer: "Does not answer question (saved as pending)",
 };
 function renderProposalCard(c, inline = false) {
   const affectedNames = [
@@ -1139,9 +1139,10 @@ function renderProposalCard(c, inline = false) {
     .join(", ");
   const reviewHidden =
     typeof hiddenReviewProposals !== "undefined" && hiddenReviewProposals.has(c.id);
+  const isUnanswered = c.reply_classification === "does_not_answer";
   const actionsHtml =
     c.decision === "pending"
-      ? `<div class="actions mt-3">${button("accept", "Accept", "check", c.id, "action tiny blue")}${button("edit-change", "Edit and accept", "pencil", c.id)}${button("reject", "Reject", "x", c.id)}${button("cancel-review", "Cancel review", "", c.id, "minor")}</div>`
+      ? `<div class="actions mt-3">${isUnanswered ? "" : button("accept", "Accept", "check", c.id, "action tiny blue")}${button("edit-change", isUnanswered ? "Enter value & accept" : "Edit and accept", "pencil", c.id)}${button("reject", isUnanswered ? "Dismiss" : "Reject", "x", c.id)}${button("cancel-review", "Keep pending", "", c.id, "minor")}</div>`
       : "";
   if (c.decision === "pending" && reviewHidden && !inline) {
     return `<article class="panel req"><small>pending (review paused) · ${esc(c.area)}</small><h4>${esc(c.title)}</h4><div class="actions mt-2">${button("resume-review", "Resume review", "eye", c.id, "action tiny")}</div></article>`;
@@ -1150,7 +1151,9 @@ function renderProposalCard(c, inline = false) {
   const clsText = c.reply_classification ? replyClassLabels[c.reply_classification] || c.reply_classification : "";
   const briefSecs = Array.isArray(c.affected_sections) && c.affected_sections.length ? c.affected_sections.join(", ") : "";
   const conflictFlag = c.conflict ? `<p><small class="conflicting"><b>Conflict alert</b> · This reply contradicts a settled requirement. Accepting replaces the earlier choice explicitly and records history.</small></p>` : "";
-  return `<article class="${inline ? "panel mt-3" : "panel req"}" data-proposal="${esc(c.id)}"><small>${esc(statusText)} · ${esc(c.area)}${clsText ? " · " + esc(clsText) : ""}${c.question_id ? " · linked inline answer" : ""}</small><h3>${esc(c.title)}</h3>${conflictFlag}<p><b>Previous</b> · ${esc(c.before?.description || "Not specified")}</p><p><b>Proposed</b> · ${esc(c.description)} (${esc(c.status)})</p><p><b>Rationale</b> · ${esc(c.reason)}</p><p><b>Potential impact</b> · ${esc(c.impact)}</p><p><b>Affected items</b> · ${esc(affectedNames)}${briefSecs ? `<br><b>Brief sections</b> · ${esc(briefSecs)}` : ""}</p>${sourceButtons(c.evidence ? [c.evidence] : [])}${actionsHtml}</article>`;
+  const previousText = !c.before || c.before.status === "missing" || !c.before.description ? "Not provided" : c.before.description;
+  const missingHint = isUnanswered && c.missing_explanation ? `<p><small><b>Still needed</b> · ${esc(c.missing_explanation)}</small></p>` : "";
+  return `<article class="${inline ? "panel mt-3" : "panel req"}" data-proposal="${esc(c.id)}"><small>${esc(statusText)} · ${esc(c.area)}${clsText ? " · " + esc(clsText) : ""}${c.question_id ? " · linked inline answer" : ""}</small><h3>${esc(c.title)}</h3>${conflictFlag}${missingHint}<p><b>Previous</b> · ${esc(previousText)}</p><p><b>Proposed</b> · ${esc(c.description)} (${esc(c.status)})</p><p><b>Rationale</b> · ${esc(c.reason)}</p><p><b>Potential impact</b> · ${esc(c.impact)}</p><p><b>Affected items</b> · ${esc(affectedNames)}${briefSecs ? `<br><b>Brief sections</b> · ${esc(briefSecs)}` : ""}</p>${sourceButtons(c.evidence ? [c.evidence] : [])}${actionsHtml}</article>`;
 }
 function clarifyView() {
   let changes = p.changes.slice().reverse();

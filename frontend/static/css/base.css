@@ -72,6 +72,8 @@
 html,
 body {
   overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -138,6 +140,7 @@ button,
 a,
 summary {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 :focus-visible {
@@ -293,6 +296,7 @@ h5 {
 #notice {
   position: fixed;
   bottom: 22px;
+  bottom: max(22px, env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translate3d(-50%, 10px, 0);
   background: var(--br-ui-night);

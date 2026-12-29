@@ -956,7 +956,14 @@ async function record(id) {
   render();
   notify("Recording · Press stop to transcribe");
 }
-async function action(act, id) {
+function safeScrollTo(left, top) {
+  try {
+    window.scrollTo({ left, top, behavior: "auto" });
+  } catch {
+    window.scrollTo(left, top);
+  }
+}
+async function action(act, id, el = null) {
   if (act === "close") {
     dialog.close();
     return;
@@ -1617,10 +1624,10 @@ async function action(act, id) {
       const appB = sideB?.approved || c.b_approved ? " · Previously approved" : "";
       const sidesHtml = `<div class="panel mb-3"><small><b>${esc(kindLabel)}</b> · ${esc(cStatus)}</small>${c.incompatibility ? `<p><small>${esc(c.incompatibility)}</small></p>` : ""}${sideA ? `<p class="mb-1"><b>Statement A${esc(recencyA)}:</b> ${esc(sideA.title)} — ${esc(sideA.description)}${esc(appA)}</p>${sourceButtons(sideA.evidence || [], sideA.id || c.id)}` : ""}${sideB ? `<p class="mb-1 mt-2"><b>Statement B${esc(recencyB)}:</b> ${esc(sideB.title)} — ${esc(sideB.description)}${esc(appB)}</p>${sourceButtons(sideB.evidence || [], sideB.id || c.id)}` : ""}</div>`;
       const choicesHtml = `<fieldset class="mb-3"><legend>Choose how to resolve</legend>
- ${sideA ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_a" checked> <span data-side-label="a">Keep A${esc(recencyA)} — ${esc(clientSideLabel(sideA))}</span></label>` : ""}
- ${sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_b"${!sideA ? " checked" : ""}> <span data-side-label="b">Keep B${esc(recencyB)} — ${esc(clientSideLabel(sideB))}</span></label>` : ""}
+ ${sideA ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_a"> <span data-side-label="a">Keep A${esc(recencyA)} — ${esc(clientSideLabel(sideA))}</span></label>` : ""}
+ ${sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="keep_b"> <span data-side-label="b">Keep B${esc(recencyB)} — ${esc(clientSideLabel(sideB))}</span></label>` : ""}
  ${sideA && sideB ? `<label class="d-block mb-1"><input type="radio" name="action" value="split_context"> Apply to different phases or roles</label>` : ""}
- <label class="d-block mb-1"><input type="radio" name="action" value="custom"${!sideA && !sideB ? " checked" : ""}> Enter custom resolution</label>
+ <label class="d-block mb-1"><input type="radio" name="action" value="custom"> Enter custom resolution</label>
  <label class="d-block mb-1"><input type="radio" name="action" value="ask_client"> Ask client (keep conflict open)</label>
  </fieldset>
  <div id="res-split" hidden>
@@ -1659,8 +1666,11 @@ async function action(act, id) {
       );
       let previewSeq = 0;
       let previewTimer = null;
+      const modalRev = p.rev;
+      const applyBtn = $('button[type="submit"]', dialog);
+      if (applyBtn) applyBtn.disabled = true;
       const collectPayload = () => ({
-        action: $('input[name="action"]:checked', dialog)?.value || "keep_a",
+        action: $('input[name="action"]:checked', dialog)?.value || "",
         phase_a: $('[name="phase_a"]', dialog)?.value || "",
         role_a: $('[name="role_a"]', dialog)?.value || "",
         phase_b: $('[name="phase_b"]', dialog)?.value || "",
@@ -1706,11 +1716,16 @@ async function action(act, id) {
         box.innerHTML = `<small><b>Preview of consequences</b> · ${esc(stateNote)}</small>${blocks.length ? `<ul class="mb-0 mt-1"><small>${blocks.join("")}</small></ul>` : ""}`;
       };
       const updatePreview = (immediate = false) => {
-        const chosen = $('input[name="action"]:checked', dialog)?.value || "keep_a";
+        const chosen = $('input[name="action"]:checked', dialog)?.value || "";
         $("#res-split", dialog).hidden = chosen !== "split_context";
         $("#res-custom", dialog).hidden = chosen !== "custom";
         $("#res-ask", dialog).hidden = chosen !== "ask_client";
+        if (applyBtn) applyBtn.disabled = !chosen;
         const box = $("#res-preview", dialog);
+        if (!chosen) {
+          if (box) box.innerHTML = `<small><b>Preview of consequences</b> · Choose an option above to preview its impact.</small>`;
+          return;
+        }
         if (box) box.innerHTML = `<small><b>Preview of consequences</b> · Calculating…</small>`;
         const seq = ++previewSeq;
         const run = async () => {
@@ -1720,7 +1735,10 @@ async function action(act, id) {
               "POST",
               collectPayload(),
             );
-            if (seq === previewSeq && dialog.open) renderPreview(data);
+            if (seq === previewSeq && dialog.open && p.rev === modalRev) {
+              renderPreview(data);
+              if (applyBtn) applyBtn.disabled = !data.valid;
+            }
           } catch (err) {
             if (seq === previewSeq && dialog.open && box) {
               box.innerHTML = `<small><b>Preview</b> · ${esc(err.message || "Could not load preview.")}</small>`;
@@ -1867,7 +1885,7 @@ async function action(act, id) {
       openQuestionEditorId = id;
       delete questionErrors[id];
       render();
-      window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
+      safeScrollTo(prevScrollX, prevScrollY);
       requestAnimationFrame(() => {
         const ta = content.querySelector(`textarea[data-answer="${CSS.escape(id)}"]`);
         ta?.focus({ preventScroll: true });
@@ -1880,7 +1898,7 @@ async function action(act, id) {
       if (openQuestionEditorId === id) openQuestionEditorId = "";
       delete questionErrors[id];
       render();
-      window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
+      safeScrollTo(prevScrollX, prevScrollY);
       requestAnimationFrame(() => {
         const openBtn = content.querySelector(`[data-act="open-answer"][data-id="${CSS.escape(id)}"]`);
         openBtn?.focus({ preventScroll: true });
@@ -1897,7 +1915,7 @@ async function action(act, id) {
       if (!text.trim()) {
         questionErrors[id] = "Enter an answer before reviewing.";
         render();
-        window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
+        safeScrollTo(prevScrollX, prevScrollY);
         requestAnimationFrame(() => {
           content.querySelector(`textarea[data-answer="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
         });
@@ -1911,20 +1929,30 @@ async function action(act, id) {
       activity("Reviewing reply…");
       const wasLive = live();
       try {
-        await mutate("/clarifications", { text: text.trim(), question_id: id }, "POST", false);
+        const res = await mutate("/questions/" + id + "/answer", { text: text.trim() }, "POST", false);
+        if (!res) break;
+        const ansRes = res.answer_result || {};
         delete drafts["q_" + id];
         delete questionErrors[id];
         if (wasLive) refreshStatusInBackground();
         openQuestionEditorId = "";
         render();
-        window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
-        notify("Proposed update ready for review — approve it to update the brief.");
+        safeScrollTo(prevScrollX, prevScrollY);
+        if (ansRes.proposal_created === false) {
+          notify(
+            ansRes.kind === "partial"
+              ? "Saved as partial answer — question remains open for the missing detail."
+              : "Saved as pending — question remains open until the required value is provided.",
+          );
+        } else {
+          notify("Proposed update ready for review — approve it to update the brief.");
+        }
       } catch (err) {
         // Preserve typed text in drafts["q_" + id] and show error inside this card.
         questionErrors[id] = err.message || "Could not review answer. Please try again.";
         openQuestionEditorId = id;
         render();
-        window.scrollTo({ left: prevScrollX, top: prevScrollY, behavior: "instant" });
+        safeScrollTo(prevScrollX, prevScrollY);
         requestAnimationFrame(() => {
           content.querySelector(`textarea[data-answer="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
         });
@@ -1963,7 +1991,7 @@ async function action(act, id) {
           );
           $("#stale-refresh")?.addEventListener("click", () => {
             dialog.close();
-            perform(() => open(p.id, tab));
+            perform(() => openProject(p.id, {}, tab));
           });
           $("#stale-reject")?.addEventListener("click", () => {
             dialog.close();
@@ -2002,7 +2030,7 @@ async function action(act, id) {
               );
               $("#stale-refresh")?.addEventListener("click", () => {
                 dialog.close();
-                perform(() => open(p.id, tab));
+                perform(() => openProject(p.id, {}, tab));
               });
               $("#stale-reject")?.addEventListener("click", () => {
                 dialog.close();
@@ -2044,7 +2072,7 @@ async function action(act, id) {
       );
       break;
     case "pick-choice": {
-      const choiceText = btn.dataset.choice || "";
+      const choiceText = el?.dataset?.choice || "";
       if (!choiceText || !id) break;
       drafts["q_" + id] = choiceText;
       const ta = content.querySelector(`textarea[data-answer="${CSS.escape(id)}"]`);
@@ -2323,13 +2351,17 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   e.preventDefault();
   if (b.dataset.act === "sidebar" || b.dataset.act === "close") {
-    action(b.dataset.act, b.dataset.id);
+    action(b.dataset.act, b.dataset.id, b);
     return;
   }
-  perform(() => action(b.dataset.act, b.dataset.id), b);
+  perform(() => action(b.dataset.act, b.dataset.id, b), b);
 });
 dialog.addEventListener("submit", (e) => {
   e.preventDefault();
+  if (typeof modalSubmit !== "function") {
+    dialog.close();
+    return;
+  }
   const v = Object.fromEntries(new FormData(e.target));
   perform(async () => {
     if (!(await modalSubmit(v))) dialog.close();
