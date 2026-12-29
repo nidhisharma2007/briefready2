@@ -4,6 +4,7 @@ import { verify, assessClaimSupport } from "../lib/evidence.js";
 import { classifyError, withBoundedRetry, validateChangesShape } from "../lib/gemini.js";
 import { extractTxtBuffer } from "../lib/attachments.js";
 import { helperDetailed } from "../lib/workflow.js";
+import { analyse } from "../lib/analysis.js";
 
 test("Evidence verification handles ZWJ/ZWNJ/BOM, NBSP, curly quotes, line breaks, and Devanagari digits/danda", () => {
   const sources = [
@@ -202,4 +203,45 @@ test("Project Assistant stays read-only on change requests and never invents dat
   assert.ok(res.answer.toLowerCase().includes("read-only") || res.answer.toLowerCase().includes("cannot"));
   assert.ok(res.proposal_hint, "Should route change requests to Client clarification proposal flow");
   assert.equal(project.analysis.requirements.length, 1, "Project state must remain untouched");
+});
+
+test("Login versus guest checkout conflict is detected even when guest clause mentions negated login", () => {
+  const conflictProj = analyse({
+    title: "Bakery Store",
+    category: "Website Development",
+    sources: [
+      {
+        id: "m1",
+        kind: "message",
+        at: new Date().toISOString(),
+        text: "Need an online bakery store with WhatsApp ordering. Budget is 35 hazaar. Guest checkout chahiye, login mandatory mat lagana. Later co-founder said users must login before checkout. Delivery in 3 weeks.",
+      },
+    ],
+  });
+  const conflicts = conflictProj.requirements.filter((r) => r.status === "conflicting");
+  assert.ok(
+    conflicts.some((c) => /login versus guest/i.test(c.title)),
+    "Expected Login versus guest access conflict to be detected",
+  );
+
+  // Separate roles must NOT falsely conflict
+  const roleScoped = analyse({
+    title: "Role Scoped",
+    category: "Website Development",
+    sources: [
+      { id: "m1", kind: "message", at: new Date().toISOString(), text: "For admins, login is required to manage orders." },
+      { id: "m2", kind: "message", at: new Date().toISOString(), text: "For guests, browse the menu without logging in." },
+    ],
+  });
+  assert.equal(roleScoped.requirements.filter((r) => r.status === "conflicting").length, 0);
+
+  // Explicit "both" must NOT falsely conflict
+  const allowBoth = analyse({
+    title: "Allow Both",
+    category: "Website Development",
+    sources: [
+      { id: "m1", kind: "message", at: new Date().toISOString(), text: "Support both guest checkout and user login for returning customers." },
+    ],
+  });
+  assert.equal(allowBoth.requirements.filter((r) => r.status === "conflicting").length, 0);
 });
